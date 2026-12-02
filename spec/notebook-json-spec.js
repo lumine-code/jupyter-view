@@ -5,6 +5,8 @@ const os = require("node:os");
 
 describe("notebook source JSON codec", () => {
   const directories = [];
+  // Snapshot mapping can yield whenever its time budget expires.
+  beforeEach(() => jasmine.useRealClock());
   afterEach(() => {
     for (const directory of directories.splice(0)) {
       fs.unlinkSync(path.join(directory, "text.json"));
@@ -139,7 +141,6 @@ describe("notebook source JSON codec", () => {
   });
 
   it("handles sparse sources beyond the runtime string limit without flattening", async () => {
-    jasmine.useRealClock();
     let source = root("a".repeat(32768));
     while (source.length <= require("node:buffer").constants.MAX_STRING_LENGTH)
       source = source.replace(source.length, source.length, source);
@@ -154,7 +155,6 @@ describe("notebook source JSON codec", () => {
   }, 15000);
 
   it("keeps source chunk counts outside the metadata value budget", async () => {
-    jasmine.useRealClock();
     const json = root('{"cells":[{"source":[' + '"",'.repeat(1000000) + '"x"]}]}');
     const decoded = await codec().parseSource(json);
     expect(decoded.cells[0].source[0].toString()).toBe("x");
