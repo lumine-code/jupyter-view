@@ -44,6 +44,11 @@ describe("notebook scrollmap document geometry", () => {
 
   it("queries each rendered cell once and measures the container once per marker snapshot", () => {
     const container = document.createElement("div");
+    let scrollHeight = 400;
+    Object.defineProperties(container, {
+      scrollHeight: { get: () => scrollHeight },
+      clientHeight: { value: 200 },
+    });
     container.getBoundingClientRect = jasmine
       .createSpy("container rectangle")
       .and.returnValue({ top: 100 });
@@ -51,7 +56,8 @@ describe("notebook scrollmap document geometry", () => {
     cell.innerHTML = '<div class="markdown-rendered"><h1>A</h1><h2>B</h2></div>';
     const headings = cell.querySelectorAll("h1,h2");
     headings[0].getBoundingClientRect = () => ({ top: 120 });
-    headings[1].getBoundingClientRect = () => ({ top: 140 });
+    let secondHeadingTop = 140;
+    headings[1].getBoundingClientRect = () => ({ top: secondHeadingTop });
     const query = spyOn(cell, "querySelectorAll").and.callThrough();
     const map = Object.create(NotebookScrollmap.prototype);
     map.editor = {
@@ -84,5 +90,16 @@ describe("notebook scrollmap document geometry", () => {
     expect(map.scrollmap.setItems.calls.mostRecent().args[0].map((item) => item.prc)).toEqual([
       5, 10,
     ]);
+
+    // Narrowing the notebook rewraps its content before the shared scrollbar
+    // publishes a new scroll height.
+    scrollHeight = 640;
+    secondHeadingTop = 260;
+    map.update();
+    expect(map.scrollmap.setItems.calls.mostRecent().args[0].map((item) => item.prc)).toEqual([
+      3.125, 25,
+    ]);
+    expect(query).toHaveBeenCalledTimes(2);
+    expect(container.getBoundingClientRect).toHaveBeenCalledTimes(2);
   });
 });
