@@ -1,4 +1,4 @@
-const { CompositeDisposable } = require("lumine");
+const { CompositeDisposable, Disposable } = require("lumine");
 
 describe("notebook execution requests and provider lifecycle", () => {
   let main, notebook, active, edges;
@@ -147,6 +147,35 @@ describe("notebook execution requests and provider lifecycle", () => {
     expect(main.executionService).toBe(previous);
     duplicate.dispose();
     expect(main.executionService).toBeNull();
+  });
+
+  it("routes a command during provider cleanup to the still-live execution service", async () => {
+    const previous = runtime();
+    const retiring = runtime();
+    const hub = lumine.packages.serviceHub;
+    publish("jupyter.execution", previous);
+    const publications = { registrations: new CompositeDisposable() };
+    edges.add(publications.registrations);
+    let command;
+    edges.add(
+      hub.consume(
+        "spec.before-execution",
+        "1.0.0",
+        () =>
+          new Disposable(() => {
+            command = lumine.commands.dispatch(notebook._containerElement, "jupyter-view:run-cell");
+          }),
+      ),
+    );
+    hub.provideForActivation("spec.before-execution", { "1.0.0": {} }, publications);
+    hub.provideForActivation("jupyter.execution", { "1.0.0": retiring }, publications);
+
+    expect(main.executionService).toBe(retiring);
+    publications.registrations.dispose();
+    await command;
+
+    expect(previous.execute).toHaveBeenCalledTimes(1);
+    expect(retiring.execute).not.toHaveBeenCalled();
   });
 
   it("renders through the previous live provider when the newest renderer retires", () => {
