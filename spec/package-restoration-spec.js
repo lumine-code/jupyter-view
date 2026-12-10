@@ -44,6 +44,73 @@ describe("package restoration lifecycle", () => {
     }
   });
 
+  it("recaptures two restoring views and their unsaved notebook before hydration finishes", async () => {
+    const pack = await lumine.packages.activatePackage("jupyter-view");
+    const notebookView = pack.mainModule;
+    const registry = notebookView.getDocumentRegistry();
+    const source = await registry.createUntitledDocument();
+    const documentId = source.id;
+    source.updateCellSource(0, "first = 1");
+    source.insertCell(1, "code");
+    source.updateCellSource(1, "second = 2");
+    const documents = registry.serialize();
+    source.destroy();
+    notebookView.restoreSessionState({ documents });
+
+    const NotebookDocument = require("../lib/notebook-document");
+    const initialize = NotebookDocument.prototype.initializeFromData;
+    let releaseHydration;
+    const hydration = new Promise((resolve) => (releaseHydration = resolve));
+    const initializeFromData = spyOn(NotebookDocument.prototype, "initializeFromData").and.callFake(
+      async function (data) {
+        await hydration;
+        return initialize.call(this, data);
+      },
+    );
+
+    const pending = [0, 1].map((activeCellIndex) =>
+      notebookView.deserializeNotebookEditor({ documentId, viewState: { activeCellIndex } }),
+    );
+    let restored = [];
+    try {
+      await lumine.workspace.open(pending[0]);
+      await lumine.workspace.open(pending[1], { split: "right" });
+      expect(pending.every((editor) => editor.document === null)).toBe(true);
+      expect(initializeFromData).toHaveBeenCalledTimes(1);
+
+      const state = JSON.parse(JSON.stringify(await lumine.captureState()));
+      const savedDocuments = state.documentStates["jupyter-view"].documents;
+      expect(Object.keys(savedDocuments)).toEqual([documentId]);
+      const { fromNotebook } = require("../lib/cell-source");
+      expect(
+        savedDocuments[documentId].notebookData.cells.map((cell) => fromNotebook(cell).toString()),
+      ).toEqual(["first = 1", "second = 2"]);
+      await lumine.deserialize(state);
+
+      const NotebookEditor = require("../lib/jupyter-notebook-editor");
+      restored = lumine.workspace.getPaneItems().filter((item) => item instanceof NotebookEditor);
+      expect(restored.length).toBe(2);
+      expect(restored.every((editor) => editor.document === null)).toBe(true);
+      expect(restored.some((editor) => pending.includes(editor))).toBe(false);
+
+      releaseHydration();
+      await Promise.all(restored.map((editor) => editor._loadingPromise));
+      expect(restored.map((editor) => editor.activeCellIndex).sort()).toEqual([0, 1]);
+      expect(restored[0].document).toBe(restored[1].document);
+      expect(restored[0].document.id).toBe(documentId);
+      expect(restored[0].document.cells.map((cell) => cell.source)).toEqual([
+        "first = 1",
+        "second = 2",
+      ]);
+      expect(initializeFromData).toHaveBeenCalledTimes(1);
+    } finally {
+      releaseHydration();
+      const views = [...pending, ...restored];
+      await Promise.all(views.map((editor) => editor._loadingPromise));
+      for (const editor of views) editor.destroy();
+    }
+  });
+
   it("feeds a restored notebook's cells to the language-server bridge without an edit", async () => {
     // The user's startup flow: an unmodified notebook restores by reading the
     // disk after the pane item and the bridge already exist. The servers must
