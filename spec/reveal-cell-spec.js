@@ -196,10 +196,78 @@ describe("JupyterNotebookEditor.revealCell", () => {
 
   it("activates the notebook through the workspace before revealing a navigation header", async () => {
     const open = spyOn(lumine.workspace, "open").and.callThrough();
+    const nextFrame = holdRevealFrames();
+    const reveal = editor.revealNavigationHeader({ cellIndex: 1, cellRow: 0 });
+    const frame = await nextFrame();
 
-    await editor.revealNavigationHeader({ cellIndex: 1, cellRow: 0 });
+    await reveal;
 
-    expect(open).toHaveBeenCalledWith(editor, { searchAllPanes: true });
+    const [opened, options] = open.calls.mostRecent().args;
+    expect(opened).toBe(editor);
+    expect(options.searchAllPanes).toBe(true);
+    expect(options.signal.aborted).toBe(false);
     expect(editor.activeCellIndex).toBe(1);
+    frame();
+    await globalThis.conditionPromise(() => editor.cellReveal === null, "outline reveal completed");
+  });
+
+  it("reveals the retained heading's cell after insertions before the call and its queued frame", async () => {
+    await lumine.workspace.open(editor);
+    const cell = document_.getCell(1);
+    document_.updateCellSource(1, "Introduction\n# Original heading");
+    const [heading] = editor.getNavigationHeaders([]);
+    expect(heading.cellId).toBe(cell.id);
+    const scroll = spyOn(editor.view, "scrollToCell").and.callThrough();
+    const nextFrame = holdRevealFrames();
+
+    document_.insertCell(1, "code");
+    editor.view.setMode("edit");
+    const reveal = editor.revealNavigationHeader(heading);
+    const frame = await nextFrame();
+    await reveal;
+    expect(editor.getActiveCell()).toBe(cell);
+    document_.insertCell(2, "code");
+    scroll.calls.reset();
+    frame();
+    await globalThis.conditionPromise(
+      () => editor.cellReveal === null,
+      "stable outline reveal completed",
+    );
+
+    expect(scroll).toHaveBeenCalledOnceWith(3);
+    expect(editor.getActiveCell()).toBe(cell);
+    expect(editor.getCellEditorById(cell.id).getCursorBufferPosition().toArray()).toEqual([1, 0]);
+  });
+
+  it("drops the queued outline frame when a newer heading takes over", async () => {
+    await lumine.workspace.open(editor);
+    document_.updateCellSource(1, "# Earlier");
+    document_.insertCell(3, "markdown");
+    document_.updateCellSource(3, "# Newer");
+    const [earlier, newer] = editor.getNavigationHeaders([]);
+    const scroll = spyOn(editor.view, "scrollToCell");
+    const nextFrame = holdRevealFrames();
+    editor.view.setMode("command");
+    let reveal = editor.revealNavigationHeader(earlier);
+    const previousFrame = await nextFrame();
+    await reveal;
+    const previousSignal = editor.cellReveal.signal;
+
+    reveal = editor.revealNavigationHeader(newer);
+    const currentFrame = await nextFrame();
+    await reveal;
+    expect(previousSignal.aborted).toBe(true);
+    expect(editor.getActiveCell().id).toBe(newer.cellId);
+    scroll.calls.reset();
+    previousFrame();
+    expect(scroll).not.toHaveBeenCalled();
+
+    currentFrame();
+    await globalThis.conditionPromise(
+      () => editor.cellReveal === null,
+      "newer outline reveal completed",
+    );
+    expect(scroll).toHaveBeenCalledOnceWith(3);
+    expect(editor.view.getMode()).toBe("command");
   });
 });
