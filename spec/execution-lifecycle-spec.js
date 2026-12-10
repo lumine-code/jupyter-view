@@ -35,85 +35,104 @@ describe("notebook execution requests and provider lifecycle", () => {
   const runtime = () => ({
     execute: jasmine
       .createSpy("execute")
-      .and.callFake(() =>
-        Promise.resolve({ accepted: true, done: Promise.resolve({ status: "ok" }) }),
-      ),
+      .and.resolveTo({ accepted: true, done: Promise.resolve({ status: "ok" }) }),
   });
+  const publish = (name, service) => {
+    const edge = lumine.packages.serviceHub.provide(name, "1.0.0", service);
+    edges.add(edge);
+    return edge;
+  };
   const event = () => ({ target: notebook._containerElement });
 
-  it("executes the dispatched notebook even when another notebook is active", async () => {
+  it("hands off the dispatched notebook and active cell while another notebook is active", async () => {
+    const second = notebook.document.insertCell(1, "code");
+    notebook.document.updateCellSource(1, "other()");
     const execution = runtime();
-    edges.add(main.consumeJupyterExecution(execution));
-    await main.executeNotebook("active", false, event());
+    const receipt = { accepted: true, done: Promise.resolve({ status: "ok" }) };
+    let finish;
+    execution.execute.and.returnValue(new Promise((resolve) => (finish = resolve)));
+    publish("jupyter.execution", execution);
+
+    const pending = main.executeNotebook("active", false, event());
+    notebook.setActiveCell(1);
+
     const request = execution.execute.calls.mostRecent().args[0];
     expect(request.item).toBe(notebook);
     expect(request.owner).toBe(notebook.document);
     expect(request.targets.map((target) => target.source)).toEqual(["original()"]);
+    expect(request.targets[0].id).not.toBe(second.id);
+    finish(receipt);
+    await expectAsync(pending).toBeResolvedTo(receipt);
   });
 
-  it("does not request execution for a None cell and resumes when its grammar returns", async () => {
+  it("leaves a None cell inert and executes when its grammar returns", async () => {
+    const execution = runtime();
+    publish("jupyter.execution", execution);
+    const warning = spyOn(lumine.notifications, "addWarning");
     notebook.setCellLanguage(0, lumine.grammars.nullGrammar.scopeName);
-    const requested = spyOn(lumine.packages, "requestService").and.resolveTo();
     await main.executeNotebook("active", false, event());
-    expect(requested).not.toHaveBeenCalled();
+    expect(execution.execute).not.toHaveBeenCalled();
+    expect(warning).not.toHaveBeenCalled();
     expect(lumine.commands.canDispatch(notebook._containerElement, "jupyter-view:run-cell")).toBe(
       false,
     );
     notebook.setCellLanguage(0, "python");
-    const execution = runtime();
-    edges.add(main.consumeJupyterExecution(execution));
     await main.executeNotebook("active", false, event());
     expect(execution.execute).toHaveBeenCalled();
   });
 
-  it("captures the invocation's selected cells before runtime activation", async () => {
-    const execution = runtime();
-    const second = notebook.document.insertCell(1, "code");
-    notebook.document.updateCellSource(1, "other()");
-    main.executionService = null;
-    let release;
-    spyOn(lumine.packages, "requestService").and.returnValue(
-      new Promise((resolve) => {
-        release = resolve;
-      }),
+  it("reports a missing execution provider immediately and uses a later provider on the next run", async () => {
+    const warning = spyOn(lumine.notifications, "addWarning");
+    expect(lumine.commands.canDispatch(notebook._containerElement, "jupyter-view:run-cell")).toBe(
+      true,
     );
-    const pending = main.executeNotebook("active", false, event());
-    notebook.setActiveCell(1);
-    edges.add(main.consumeJupyterExecution(execution));
-    release(true);
-    await pending;
-    const request = execution.execute.calls.mostRecent().args[0];
-    expect(request.targets.map((target) => target.source)).toEqual(["original()"]);
-    expect(request.targets[0].id).not.toBe(second.id);
-    expect(lumine.packages.requestService).toHaveBeenCalledWith("jupyter.execution", "^1.0.0");
+    const unavailable = main.executeNotebook("active", false, event());
+    expect(warning).toHaveBeenCalledTimes(1);
+    const [message, options] = warning.calls.argsFor(0);
+    expect(message).toBe("Running notebook cells needs the jupyter-repl package");
+    expect(options?.description).toContain("Install it to run cells.");
+
+    const execution = runtime();
+    publish("jupyter.execution", execution);
+    await unavailable;
+    expect(execution.execute).not.toHaveBeenCalled();
+    await main.executeNotebook("active", false, event());
+    expect(execution.execute).toHaveBeenCalledTimes(1);
   });
 
-  it("cancels preparation when notebook source changes during activation", async () => {
+  it("does not execute targets if the document changes during target collection", async () => {
     const execution = runtime();
-    main.executionService = null;
-    let release;
-    spyOn(lumine.packages, "requestService").and.returnValue(
-      new Promise((resolve) => {
-        release = resolve;
-      }),
-    );
-    const pending = main.executeNotebook("all", false, event());
-    notebook.document.updateCellSource(0, "changed()");
-    edges.add(main.consumeJupyterExecution(execution));
-    release(true);
-    await pending;
+    publish("jupyter.execution", execution);
+    const Adapter = require("../lib/notebook-execution-adapter");
+    const getRunTargets = Adapter.prototype.getRunTargets;
+    spyOn(Adapter.prototype, "getRunTargets").and.callFake(function (scope) {
+      const targets = getRunTargets.call(this, scope);
+      notebook.document.updateCellSource(0, "changed()");
+      return targets;
+    });
+
+    await main.executeNotebook("all", false, event());
     expect(execution.execute).not.toHaveBeenCalled();
   });
 
-  it("does not revoke newer execution and rendering providers with stale disposables", () => {
-    const previous = main.consumeJupyterExecution(runtime());
+  it("propagates a rejection from the execution provider", async () => {
+    const failure = new Error("Execution failed");
     const execution = runtime();
-    edges.add(main.consumeJupyterExecution(execution));
+    execution.execute.and.rejectWith(failure);
+    publish("jupyter.execution", execution);
+
+    await expectAsync(main.executeNotebook("active", false, event())).toBeRejectedWith(failure);
+  });
+
+  it("does not revoke newer execution and rendering providers with stale disposables", () => {
+    const previous = publish("jupyter.execution", runtime());
+    const execution = runtime();
+    publish("jupyter.execution", execution);
     previous.dispose();
     expect(main.executionService).toBe(execution);
-    const oldOutput = main.consumeJupyterOutput({});
+    const oldOutput = publish("jupyter.output", {});
     const output = {};
-    edges.add(main.consumeJupyterOutput(output));
+    publish("jupyter.output", output);
     oldOutput.dispose();
     expect(require("../lib/output-renderer").get()).toBe(output);
   });
