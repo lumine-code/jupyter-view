@@ -92,6 +92,7 @@ Use **Open…** in the tree view to choose Jupyter View or Text Editor for a not
 - `ide`: consumed to open notebooks on the language-server hub — each code cell becomes its own document for servers that understand notebooks, such as Basedpyright and Ruff.
 - `autocomplete.watch-editor`: consumed to keep autocomplete active in notebook cell editors.
 - `linter.editors`: consumed to register the backing source editor for linting, since only pane items are linted on their own, and each cell editor render-only so projected diagnostics draw inside the cells.
+- `linter.lint`: consumed to refresh a notebook's backing editor when language server coverage changes.
 - `jupyter.output`: consumed to render stored outputs with jupyter-repl's renderers; without it a notebook falls back to text and images.
 - `jupyter.execution`: consumed to execute captured notebook targets with separate acceptance and completion.
 - `scrollmap.widget`: consumed to render notebook scrollmap markers in a standalone scrollbar widget.

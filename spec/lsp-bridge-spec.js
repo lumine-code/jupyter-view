@@ -70,6 +70,7 @@ function fakeHost(documents = []) {
     registry,
     getDocumentRegistry: () => registry,
     getNotebookEditors: () => [],
+    requestNotebookLint: jasmine.createSpy("request notebook lint"),
   };
 }
 
@@ -325,21 +326,18 @@ describe("the language-server bridge", () => {
     const document = fakeDocument({ filePath: "C:\\proj\\nb.ipynb", cells: [] });
     const host = fakeHost([document]);
     const ide = fakeIde();
-    const lints = [];
-    spyOn(lumine.commands, "dispatch").and.callFake((target, name) => {
-      if (name === "linter:lint") lints.push(name);
-    });
+    const lints = host.requestNotebookLint;
     manager = new LspBridgeManager(ide, host);
     await flushFrame();
     await flushFrame();
-    const baseline = lints.length;
+    const baseline = lints.calls.count();
 
     // An update whose attach leaves the adapter set unchanged lints nothing —
     // this is every keystroke.
     document.emitter.emit("did-change", { affectsSource: true });
     await flushFrame();
     await flushFrame();
-    expect(lints.length).toBe(baseline);
+    expect(lints.calls.count()).toBe(baseline);
 
     // A server accepting the notebook changes the available analysis and asks
     // document linter providers for another pass.
@@ -347,7 +345,35 @@ describe("the language-server bridge", () => {
     document.emitter.emit("did-change", { affectsSource: true });
     await flushFrame();
     await flushFrame();
-    expect(lints.length).toBe(baseline + 1);
+    expect(lints.calls.count()).toBe(baseline + 1);
+    expect(lints.calls.mostRecent().args).toEqual([document]);
+  });
+
+  it("retries the lint nudge once when a notebook's backing editor becomes available", async () => {
+    const document = fakeDocument({ filePath: "C:\\proj\\nb.ipynb" });
+    const host = fakeHost([document]);
+    const events = new Emitter();
+    let backingEditor;
+    const item = {
+      getFileTextEditor: () => backingEditor,
+      onDidChangeActiveTextEditors: (callback) => events.on("did-change-editors", callback),
+    };
+    host.getNotebookEditors = () => [item];
+    manager = new LspBridgeManager(fakeIde(), host);
+    await flushFrame();
+    await flushFrame();
+    host.requestNotebookLint.calls.reset();
+
+    events.emit("did-change-editors");
+    await flushFrame();
+    expect(host.requestNotebookLint).not.toHaveBeenCalled();
+
+    backingEditor = {};
+    events.emit("did-change-editors");
+    await flushFrame();
+    events.emit("did-change-editors");
+    await flushFrame();
+    expect(host.requestNotebookLint).toHaveBeenCalledOnceWith(document);
   });
 
   it("borrows a sibling's grammar scope for a cell whose editor is not built", () => {
@@ -372,6 +398,50 @@ describe("the language-server bridge", () => {
     expect(described[1].scopeName).toBe("source.python.ipy");
     expect(described[1].editors).toEqual([]);
     expect(described[1].text).toBe("b\n");
+  });
+});
+
+describe("the notebook lint service consumption", () => {
+  let owner;
+
+  beforeEach(async () => {
+    owner = (await lumine.packages.activatePackage("jupyter-view")).mainModule;
+  });
+
+  afterEach(async () => {
+    await lumine.packages.deactivatePackage("jupyter-view");
+  });
+
+  it("targets the owned backing editor and cancels work when providers are replaced", async () => {
+    const document = { isDestroyed: () => false };
+    const backingEditor = { isDestroyed: () => false };
+    const pending = Promise.withResolvers();
+    const older = { lintEditor: jasmine.createSpy("old lint").and.returnValue(pending.promise) };
+    const replacement = { lintEditor: jasmine.createSpy("new lint").and.resolveTo() };
+    const currentEditors = spyOn(owner, "getNotebookEditors").and.returnValue([
+      { getFileTextEditor: () => null },
+      { getFileTextEditor: () => backingEditor },
+    ]);
+    const oldLease = owner.consumeLinterLint(older);
+    const linting = owner.requestNotebookLint(document);
+    const { signal } = older.lintEditor.calls.mostRecent().args[1];
+    expect(currentEditors).toHaveBeenCalledOnceWith(document);
+    expect(older.lintEditor).toHaveBeenCalledOnceWith(backingEditor, { signal });
+
+    const currentLease = owner.consumeLinterLint(replacement);
+    expect(signal.aborted).toBeTrue();
+    oldLease.dispose();
+    pending.resolve();
+    await linting;
+    await owner.requestNotebookLint(document);
+    expect(replacement.lintEditor).toHaveBeenCalledTimes(1);
+    const [target, options] = replacement.lintEditor.calls.mostRecent().args;
+    expect(target).toBe(backingEditor);
+    expect(options.signal.aborted).toBeFalse();
+
+    currentLease.dispose();
+    await owner.requestNotebookLint(document);
+    expect(replacement.lintEditor).toHaveBeenCalledTimes(1);
   });
 });
 
