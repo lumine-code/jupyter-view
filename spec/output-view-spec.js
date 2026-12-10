@@ -34,19 +34,24 @@ function fakeService() {
 }
 
 describe("output view", () => {
-  let view;
+  let view, renderer;
+
+  function setRenderer(service) {
+    renderer?.dispose();
+    renderer = service ? outputRenderer.consume(service) : null;
+  }
 
   afterEach(() => {
     view?.destroy();
     view = null;
-    outputRenderer.set(null);
+    setRenderer(null);
   });
 
   it("preserves oversized stored output without joining it or entering a renderer", () => {
     const text = Array(800).fill("x".repeat(32768));
     spyOn(text, "join").and.throwError("Whole output allocation");
     const service = fakeService();
-    outputRenderer.set(service);
+    setRenderer(service);
     const output = { output_type: "stream", text };
     view = mount([output]);
     expect(view.element.textContent).toContain("complete stored data is preserved");
@@ -56,8 +61,6 @@ describe("output view", () => {
   });
 
   describe("without the jupyter.output service", () => {
-    beforeEach(() => outputRenderer.set(null));
-
     it("renders a stream as plain text", () => {
       view = mount([{ output_type: "stream", name: "stdout", text: "hello" }]);
 
@@ -139,7 +142,7 @@ describe("output view", () => {
 
     beforeEach(() => {
       service = fakeService();
-      outputRenderer.set(service);
+      setRenderer(service);
     });
 
     it("renders every output through the service, normalized first", () => {
@@ -197,12 +200,12 @@ describe("output view", () => {
         flush(view);
         expect(render.calls.mostRecent().args[1].kernelGeneration).toBe(4);
 
-        outputRenderer.set(null);
+        setRenderer(null);
         flush(view);
         expect(view.element.querySelector(".output-text").textContent).toBe("plot");
         const replacement = fakeService();
         const replacedRender = spyOn(replacement, "renderDisplay").and.callThrough();
-        outputRenderer.set(replacement);
+        setRenderer(replacement);
         flush(view);
         expect(replacedRender.calls.mostRecent().args[1].kernel).toBe(session);
         expect(replacedRender.calls.mostRecent().args[1].kernelGeneration).toBe(4);
@@ -214,11 +217,11 @@ describe("output view", () => {
     });
 
     it("upgrades an already-mounted view when the service arrives", () => {
-      outputRenderer.set(null);
+      setRenderer(null);
       view = mount([{ output_type: "stream", name: "stdout", text: "hi" }]);
       expect(view.element.querySelector(".service-rendered")).toBeFalsy();
 
-      outputRenderer.set(service);
+      setRenderer(service);
       flush(view);
 
       expect(view.element.querySelector(".service-rendered")).toBeTruthy();
@@ -228,7 +231,7 @@ describe("output view", () => {
       view = mount([{ output_type: "stream", name: "stdout", text: "hi" }]);
       expect(view.element.querySelector(".service-rendered")).toBeTruthy();
 
-      outputRenderer.set(null);
+      setRenderer(null);
       flush(view);
 
       expect(view.element.querySelector(".service-rendered")).toBeFalsy();

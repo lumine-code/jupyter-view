@@ -3,10 +3,10 @@ const { CompositeDisposable, Emitter } = require("lumine");
 
 describe("notebook kernel toolbar", () => {
   const signals = ["interrupt", "restart", "shutdown"];
-  let main, view, notebook, edges;
+  let view, notebook, edges;
 
   beforeEach(async () => {
-    main = (await lumine.packages.activatePackage("jupyter-view")).mainModule;
+    await lumine.packages.activatePackage("jupyter-view");
     const NotebookView = require("../lib/notebook-view");
     notebook = {};
     edges = new CompositeDisposable();
@@ -23,6 +23,11 @@ describe("notebook kernel toolbar", () => {
   const button = (signal) => view.refs[`kernel-${signal}`];
   const disabled = () => signals.map((signal) => button(signal).disabled);
   const session = (id, generation) => ({ id, generation, isDestroyed: () => false });
+  function publish(provider) {
+    const edge = lumine.packages.serviceHub.provide("jupyter.kernel", "1.0.0", provider);
+    edges.add(edge);
+    return edge;
+  }
 
   function makeProvider(initialSession = null, { cached = true } = {}) {
     const emitter = new Emitter();
@@ -55,7 +60,7 @@ describe("notebook kernel toolbar", () => {
   it("calls the notebook's session for each button without dispatching a package command", () => {
     const bound = session("notebook", 2);
     const provider = makeProvider(bound);
-    edges.add(main.consumeJupyterKernel(provider));
+    publish(provider);
     etch.updateSync(view);
     const dispatch = spyOn(lumine.commands, "dispatch");
 
@@ -77,7 +82,7 @@ describe("notebook kernel toolbar", () => {
     const old = session("old", 4);
     const replacement = session("new", 0);
     const provider = makeProvider(old);
-    edges.add(main.consumeJupyterKernel(provider));
+    publish(provider);
     etch.updateSync(view);
     spyOn(view, "activatePane").and.callFake(() => provider.bind(replacement));
 
@@ -92,7 +97,7 @@ describe("notebook kernel toolbar", () => {
 
   it("discovers a shared session when the new notebook pane is absent from the cached state", () => {
     const provider = makeProvider(session("shared", 1), { cached: false });
-    edges.add(main.consumeJupyterKernel(provider));
+    publish(provider);
     etch.updateSync(view);
 
     expect(provider.getKernelForItem).toHaveBeenCalledOnceWith(notebook);
@@ -102,14 +107,12 @@ describe("notebook kernel toolbar", () => {
   it("updates button availability as providers and notebook bindings change", () => {
     expect(disabled()).toEqual([true, true, true]);
     const old = makeProvider(session("old", 0));
-    const oldEdge = main.consumeJupyterKernel(old);
-    edges.add(oldEdge);
+    const oldEdge = publish(old);
     etch.updateSync(view);
     expect(disabled()).toEqual([false, false, false]);
 
     const current = makeProvider();
-    const edge = main.consumeJupyterKernel(current);
-    edges.add(edge);
+    const edge = publish(current);
     oldEdge.dispose();
     etch.updateSync(view);
     expect(disabled()).toEqual([true, true, true]);
@@ -136,5 +139,55 @@ describe("notebook kernel toolbar", () => {
     expect(current.signalKernelForItem).not.toHaveBeenCalled();
     etch.updateSync(view);
     expect(disabled()).toEqual([true, true, true]);
+  });
+
+  it("resumes the older provider's toolbar updates when the newest provider retires", () => {
+    const olderSession = session("older", 1);
+    const older = makeProvider(olderSession);
+    const olderEdge = publish(older);
+    const newer = makeProvider(session("newer", 2));
+    const newerEdge = publish(newer);
+    etch.updateSync(view);
+
+    older.bind(olderSession, { connectionState: "dead" });
+    etch.updateSync(view);
+    expect(disabled()).toEqual([false, false, false]);
+
+    newerEdge.dispose();
+    etch.updateSync(view);
+    expect(disabled()).toEqual([true, true, true]);
+    older.bind(olderSession);
+    etch.updateSync(view);
+    button("interrupt").click();
+    expect(older.signalKernelForItem).toHaveBeenCalledOnceWith(notebook, {
+      session: olderSession,
+      generation: 1,
+      signal: "interrupt",
+    });
+    expect(newer.signalKernelForItem).not.toHaveBeenCalled();
+
+    olderEdge.dispose();
+    etch.updateSync(view);
+    expect(disabled()).toEqual([true, true, true]);
+  });
+
+  it("keeps identical provider registrations distinct during toolbar dispatch", () => {
+    const notebookKernel = require("../lib/notebook-kernel");
+    const provider = makeProvider(session("shared", 1));
+    const older = publish(provider);
+    const previous = notebookKernel.getEdge();
+    const newer = publish(provider);
+    expect(notebookKernel.getEdge()).not.toBe(previous);
+    etch.updateSync(view);
+    spyOn(view, "activatePane").and.callFake(() => newer.dispose());
+
+    button("interrupt").click();
+    expect(provider.signalKernelForItem).not.toHaveBeenCalled();
+    expect(notebookKernel.getEdge()).toBe(previous);
+    button("interrupt").click();
+    expect(provider.signalKernelForItem).toHaveBeenCalledTimes(1);
+
+    older.dispose();
+    expect(notebookKernel.getEdge()).toBeNull();
   });
 });

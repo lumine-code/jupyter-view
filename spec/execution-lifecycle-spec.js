@@ -124,6 +124,65 @@ describe("notebook execution requests and provider lifecycle", () => {
     await expectAsync(main.executeNotebook("active", false, event())).toBeRejectedWith(failure);
   });
 
+  it("uses the previous execution provider for new commands after withdrawing its replacement", async () => {
+    const previous = runtime();
+    const previousEdge = publish("jupyter.execution", previous);
+    const newer = runtime();
+    const result = Promise.withResolvers();
+    newer.execute.and.returnValue(result.promise);
+    const newerEdge = publish("jupyter.execution", newer);
+    const pending = main.executeNotebook("active", false, event());
+
+    newerEdge.dispose();
+    await main.executeNotebook("active", false, event());
+    expect(newer.execute).toHaveBeenCalledTimes(1);
+    expect(previous.execute).toHaveBeenCalledTimes(1);
+
+    const receipt = { accepted: true, done: Promise.resolve({ status: "ok" }) };
+    result.resolve(receipt);
+    await expectAsync(pending).toBeResolvedTo(receipt);
+
+    const duplicate = publish("jupyter.execution", previous);
+    previousEdge.dispose();
+    expect(main.executionService).toBe(previous);
+    duplicate.dispose();
+    expect(main.executionService).toBeNull();
+  });
+
+  it("renders through the previous live provider when the newest renderer retires", () => {
+    const etch = require("@lumine-code/etch");
+    const OutputView = require("../lib/output-view");
+    const renderer = (label) => ({
+      normalizeOutput: (output) => output,
+      renderDisplay: () => etch.dom("span", null, label),
+    });
+    const older = renderer("older");
+    const olderEdge = publish("jupyter.output", older);
+    const view = new OutputView({ outputs: [{ output_type: "stream", text: "fallback" }] });
+    try {
+      expect(view.element.textContent).toBe("older");
+      const newerEdge = publish("jupyter.output", renderer("newer"));
+      etch.updateSync(view);
+      expect(view.element.textContent).toBe("newer");
+
+      newerEdge.dispose();
+      etch.updateSync(view);
+      expect(view.element.textContent).toBe("older");
+
+      const revision = view.rendererRevision;
+      const duplicate = publish("jupyter.output", older);
+      duplicate.dispose();
+      expect(view.rendererRevision).toBe(revision);
+      expect(view.element.textContent).toBe("older");
+
+      olderEdge.dispose();
+      etch.updateSync(view);
+      expect(view.element.textContent).toBe("fallback");
+    } finally {
+      view.destroy();
+    }
+  });
+
   it("does not revoke newer execution and rendering providers with stale disposables", () => {
     const previous = publish("jupyter.execution", runtime());
     const execution = runtime();
