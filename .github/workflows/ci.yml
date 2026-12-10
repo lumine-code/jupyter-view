@@ -116,12 +116,8 @@ jobs:
           NODE
       - name: Install Linux build and headless-display dependencies
         if: runner.os == 'Linux'
-        run: |
-          # A third-party repository on the runner image answering 403 must not
-          # fail the job: the lists this actually needs still fetched, and the
-          # install below stays strict, so a missing package still stops us.
-          sudo apt-get update || true
-          sudo apt-get install -y xvfb libx11-dev libxkbfile-dev libsecret-1-dev
+        working-directory: lumine
+        run: node script/install-headless-dependencies.js xvfb libx11-dev libxkbfile-dev libsecret-1-dev
       # Mirrors the editor's own CI: install without scripts (patch-package and
       # some native install scripts misbehave; native modules are rebuilt for
       # Electron below), then reproduce the pieces that matter. npm records the
