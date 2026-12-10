@@ -124,6 +124,11 @@
         "^1.0.0": "consumeJupyterExecution"
       }
     },
+    "jupyter.kernel": {
+      "versions": {
+        "^1.0.0": "consumeJupyterKernel"
+      }
+    },
     "linter.editors": {
       "versions": {
         "^1.0.0": "consumeLinterEditors"

@@ -8,6 +8,7 @@ etch.setScheduler(lumine.views);
 const { CompositeDisposable, Disposable } = require("lumine");
 const CellView = require("./cell-view");
 const notebookIcon = require("./notebook-icon");
+const notebookKernel = require("./notebook-kernel");
 const PresentationFrames = require("./presentation-frames");
 const { setTimeout: scheduleFocusReset, clearTimeout: cancelFocusReset } = require("node:timers");
 const { hasCellDrag, inspectCellDrag, readCellDrag } = require("./cell-drag");
@@ -19,6 +20,28 @@ const CELL_TYPES = [
   { value: "raw", label: "Raw" },
 ];
 const DEFERRED_CELL_THRESHOLD = 80;
+const KERNEL_BUTTONS = [
+  ["interrupt", "Interrupt Kernel"],
+  ["restart", "Restart Kernel"],
+  ["shutdown", "Shutdown Kernel"],
+];
+const INTERRUPT_UNAVAILABLE = new Set([
+  "loading",
+  "recovering",
+  "unresponsive",
+  "restarting",
+  "shutting-down",
+]);
+
+function kernelActions(state) {
+  const lifecycle = state?.connectionState ?? state?.executionState;
+  const available = Boolean(state && lifecycle !== "dead");
+  return {
+    interrupt: available && !INTERRUPT_UNAVAILABLE.has(lifecycle),
+    restart: available && state.capabilities.restart === true,
+    shutdown: available,
+  };
+}
 
 class CellTypeSelectBox {
   constructor(props) {
@@ -77,8 +100,10 @@ class NotebookView {
     this._tooltips = new CompositeDisposable();
     this._tooltipTargets = new WeakSet();
     this.deferredCells = new Map();
+    this.availableKernelActions = this.readKernelActions();
 
     etch.initialize(this);
+    this._kernelSubscription = notebookKernel.onDidChange(this.refreshKernelActions);
     this._frames = new PresentationFrames(this.element);
     this._frameParticipant = lumine.views.addWindowParticipant(this.element, this);
 
@@ -154,10 +179,6 @@ class NotebookView {
       ["jupyter-view:run-cell", "run", "Run Cell"],
       ["jupyter-view:run-cell-and-move-down", "run-next", "Run Cell and Move Down"],
       ["jupyter-view:run-all", "run-all", "Run All Cells"],
-      null,
-      ["jupyter-repl:interrupt-kernel", "interrupt", "Interrupt Kernel"],
-      ["jupyter-repl:restart-kernel", "restart", "Restart Kernel"],
-      ["jupyter-repl:shutdown-kernel", "shutdown", "Shutdown Kernel"],
     ];
   }
 
@@ -185,6 +206,60 @@ class NotebookView {
     event.stopPropagation();
     this.activatePane();
     lumine.commands.dispatch(this.element, command);
+  };
+
+  readKernelActions() {
+    const item = this.props.editor;
+    const edge = notebookKernel.getEdge();
+    if (!item || !edge) {
+      this.kernelActionContext = null;
+      return kernelActions(null);
+    }
+
+    const { provider } = edge;
+    let state = provider.peekKernelState({ item });
+    const observed = this.kernelActionContext;
+    if (observed?.item !== item || observed?.edge !== edge) {
+      this.kernelActionContext = { item, edge };
+      // A new split of an unsaved notebook can share a kernel before the
+      // provider has cached the split's item identity.
+      if (!state && provider.getKernelForItem(item)) state = provider.peekKernelState({ item });
+    }
+    return kernelActions(state);
+  }
+
+  refreshKernelActions = () => {
+    if (this.destroyed) return;
+    const next = this.readKernelActions();
+    if (KERNEL_BUTTONS.every(([signal]) => this.availableKernelActions[signal] === next[signal]))
+      return;
+    this.availableKernelActions = next;
+    return etch.update(this);
+  };
+
+  signalKernel = (signal) => async (event) => {
+    event.preventDefault();
+    event.stopPropagation();
+    const item = this.props.editor;
+    const edge = notebookKernel.getEdge();
+    if (this.destroyed || !item || !edge) return;
+
+    try {
+      const { provider } = edge;
+      if (!kernelActions(provider.peekKernelState({ item }))[signal]) return;
+      const session = provider.getKernelForItem(item);
+      if (!session || session.isDestroyed()) return;
+      const { generation } = session;
+      this.activatePane();
+      if (this.destroyed || item !== this.props.editor || edge !== notebookKernel.getEdge()) return;
+      await provider.signalKernelForItem(item, { session, generation, signal });
+    } catch (error) {
+      if (this.destroyed || edge !== notebookKernel.getEdge()) return;
+      lumine.notifications.addError(`Could not ${signal} the notebook kernel`, {
+        detail: error.message || String(error),
+        dismissable: true,
+      });
+    }
   };
 
   callEditor = (method) => () => {
@@ -216,22 +291,32 @@ class NotebookView {
     return (
       <div className="jupyter-notebook-toolbar">
         <div className="toolbar-left">
-          {this.commandButtons().map((entry, index) =>
-            entry ? (
-              <button
-                key={entry[0]}
-                type="button"
-                className="btn btn-sm jupyter-action-button native-key-bindings"
-                attributes={{ "aria-label": entry[2] }}
-                ref={`command-${entry[0]}`}
-                onClick={this.dispatchCommand(entry[0])}
-              >
-                {notebookIcon(entry[1])}
-              </button>
-            ) : (
-              <div key={`sep-command-${index}`} className="toolbar-separator" />
-            ),
-          )}
+          {this.commandButtons().map(([command, icon, label]) => (
+            <button
+              key={command}
+              type="button"
+              className="btn btn-sm jupyter-action-button native-key-bindings"
+              attributes={{ "aria-label": label }}
+              ref={`command-${command}`}
+              onClick={this.dispatchCommand(command)}
+            >
+              {notebookIcon(icon)}
+            </button>
+          ))}
+          <div className="toolbar-separator" />
+          {KERNEL_BUTTONS.map(([signal, label]) => (
+            <button
+              key={signal}
+              type="button"
+              className="btn btn-sm jupyter-action-button native-key-bindings"
+              attributes={{ "aria-label": label }}
+              disabled={!this.availableKernelActions[signal]}
+              ref={`kernel-${signal}`}
+              onClick={this.signalKernel(signal)}
+            >
+              {notebookIcon(signal)}
+            </button>
+          ))}
           <div className="toolbar-separator" />
           {this.editorButtons().map((entry, index) =>
             entry ? (
@@ -397,12 +482,14 @@ class NotebookView {
   }
 
   readAfterUpdate() {
-    for (const entry of this.commandButtons()) {
-      if (!entry) continue;
-      this.addTooltip(this.refs[`command-${entry[0]}`], {
-        title: entry[2],
-        keyBindingCommand: entry[0],
+    for (const [command, , label] of this.commandButtons()) {
+      this.addTooltip(this.refs[`command-${command}`], {
+        title: label,
+        keyBindingCommand: command,
       });
+    }
+    for (const [signal, label] of KERNEL_BUTTONS) {
+      this.addTooltip(this.refs[`kernel-${signal}`], { title: label });
     }
     for (const entry of this.editorButtons()) {
       if (!entry) continue;
@@ -786,6 +873,9 @@ class NotebookView {
 
   update(props) {
     this.props = { ...this.props, ...props };
+    if ("editor" in props) {
+      this.availableKernelActions = this.readKernelActions();
+    }
     if (this.draggingCellIds.size || this._dropIndicatorCellId) {
       const nextCellIds = new Set(this.props.cells?.map((cell) => cell.id));
       if (Array.from(this.draggingCellIds).some((cellId) => !nextCellIds.has(cellId))) {
@@ -1312,6 +1402,8 @@ class NotebookView {
 
   destroy() {
     this.destroyed = true;
+    this._kernelSubscription.dispose();
+    this.kernelActionContext = null;
     this.cellViewport?.disconnect();
     this.cellViewport = null;
     this.deferredCells.clear();

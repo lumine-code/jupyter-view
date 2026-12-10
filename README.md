@@ -95,6 +95,7 @@ Use **Open…** in the tree view to choose Jupyter View or Text Editor for a not
 - `linter.lint`: consumed to refresh a notebook's backing editor when language server coverage changes.
 - `jupyter.output`: consumed to render stored outputs with jupyter-repl's renderers; without it a notebook falls back to text and images.
 - `jupyter.execution`: consumed to execute captured notebook targets with separate acceptance and completion.
+- `jupyter.kernel`: consumed to interrupt, restart, or shut down the kernel serving a notebook.
 - `scrollmap.widget`: consumed to render notebook scrollmap markers in a standalone scrollbar widget.
 
 ## Integration
