@@ -49,12 +49,15 @@ describe("Notebook presentation frames", () => {
     const window = nativeWindow();
     const frames = new PresentationFrames({ ownerDocument: { defaultView: window } });
     const callback = jasmine.createSpy("layout");
-    frames.request(callback);
-    frames.request(callback);
+    const onCancel = jasmine.createSpy("cancel active frame");
+    frames.request(callback, onCancel);
+    frames.request(callback, onCancel);
     frames.destroy();
     for (const frame of window.callbacks) frame(0);
     expect(window.cancelAnimationFrame).toHaveBeenCalledTimes(2);
     expect(callback).not.toHaveBeenCalled();
-    expect(frames.request(callback)).toBeNull();
+    expect(onCancel).toHaveBeenCalledTimes(2);
+    expect(frames.request(callback, onCancel)).toBeNull();
+    expect(onCancel).toHaveBeenCalledTimes(3);
   });
 });
