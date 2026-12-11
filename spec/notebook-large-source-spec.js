@@ -44,6 +44,75 @@ describe("canonical notebook source snapshots", () => {
     return { document, editor, controller };
   }
 
+  function holdInitialProjection(text) {
+    const codec = require("../lib/notebook-json");
+    const encode = codec.stringifySource;
+    const started = Promise.withResolvers();
+    const release = Promise.withResolvers();
+    spyOn(codec, "stringifySource").and.callFake(async (...args) => {
+      started.resolve();
+      await release.promise;
+      return encode(...args);
+    });
+    const opening = setup(text);
+    const preparing = Promise.race([
+      started.promise,
+      opening.then(() => {
+        throw new Error("Initial source projection did not use the asynchronous encoder");
+      }),
+    ]);
+    return { opening, preparing, release: release.resolve };
+  }
+
+  it("completes the initial large source projection after a display highlight change", async () => {
+    const original = source("large source\n".repeat(100000));
+    const { opening, preparing, release } = holdInitialProjection(original);
+    try {
+      await preparing;
+      const controller = documents.at(-1).getSourceController();
+      const editor = controller.sourceEditor;
+      const buffer = editor.getBuffer();
+      const revision = buffer.getTextRevision();
+      const changed = jasmine.createSpy("display change");
+      const appearance = editor.onDidChange(changed);
+      try {
+        editor.getScreenLineCount();
+        buffer.getLanguageMode().emitter.emit("did-change-highlighting", buffer.getRange());
+        expect(changed).toHaveBeenCalled();
+        expect(buffer.getTextRevision()).toBe(revision);
+      } finally {
+        appearance.dispose();
+      }
+
+      release();
+      await opening;
+      expect(buffer.getLength()).toBeGreaterThan(original.length);
+      expect(controller.pendingWrites.length).toBe(0);
+    } finally {
+      release();
+      await Promise.allSettled([opening]);
+    }
+  });
+
+  it("retains a real source buffer edit made during the initial projection", async () => {
+    const { opening, preparing, release } = holdInitialProjection(source("x".repeat(1024 * 1024)));
+    try {
+      await preparing;
+      const controller = documents.at(-1).getSourceController();
+      const buffer = controller.sourceEditor.getBuffer();
+      buffer.setText("{ raw draft");
+      release();
+
+      await expectAsync(opening).toBeRejectedWith(jasmine.objectContaining({ name: "AbortError" }));
+      expect(buffer.getText()).toBe("{ raw draft");
+      expect(controller.pendingWrites.length).toBe(1);
+      expect(controller.canSaveModel()).toBeFalse();
+    } finally {
+      release();
+      await Promise.allSettled([opening]);
+    }
+  });
+
   it("projects and undoes a cell larger than a native string without reading it", async () => {
     let original = source("x".repeat(32768));
     while (original.canMaterialize())
