@@ -60,7 +60,7 @@ function renderFallbackOutput(output) {
   return null;
 }
 
-function renderOutput(output, editor) {
+function renderOutput(output, editor, service) {
   try {
     require("./output-budget").measure(output);
   } catch {
@@ -71,7 +71,6 @@ function renderOutput(output, editor) {
       </div>
     );
   }
-  const service = outputRenderer.get();
   if (!service) {
     return renderFallbackOutput(output);
   }
@@ -84,15 +83,11 @@ function renderOutput(output, editor) {
 class OutputView {
   constructor(props) {
     this.props = props;
-    this.rendererRevision = 0;
     etch.initialize(this);
 
     // Re-render when the service arrives or goes away: a notebook restored at
     // startup can beat jupyter-repl's activation by a frame.
-    this.serviceSubscription = outputRenderer.onDidChange(() => {
-      this.rendererRevision++;
-      etch.update(this);
-    });
+    this.serviceSubscription = outputRenderer.onDidChange(() => etch.update(this));
 
     // Block image drag-and-drop from outputs (catches imgs embedded in
     // text/html outputs that don't go through the image MIME branch).
@@ -103,6 +98,7 @@ class OutputView {
 
   render() {
     const { outputs, maxHeight } = this.props;
+    const renderer = outputRenderer.get();
     const style = maxHeight > 0 ? { maxHeight: `${maxHeight}px`, overflowY: "auto" } : {};
 
     return (
@@ -115,7 +111,7 @@ class OutputView {
               output={output}
               text={output.output_type === "stream" ? output.text : undefined}
               editor={this.props.editor}
-              rendererRevision={this.rendererRevision}
+              renderer={renderer}
             />
           ))}
         </div>
@@ -141,26 +137,26 @@ class OutputEntry {
   }
 
   render() {
-    const { index, output, editor } = this.props;
+    const { index, output, editor, renderer } = this.props;
     return (
       <div
         className={`jupyter-output output-${output.output_type || "unknown"}`}
         attributes={{ "data-output-index": String(index) }}
       >
-        {renderOutput(output, editor)}
+        {renderOutput(output, editor, renderer)}
       </div>
     );
   }
 
   update(props) {
-    const { output, text, editor, rendererRevision } = this.props;
+    const { output, text, editor, renderer } = this.props;
     this.props = props;
     // A stream is merged in place. Other outputs are installed as whole records.
     if (
       props.output !== output ||
       props.text !== text ||
       props.editor !== editor ||
-      props.rendererRevision !== rendererRevision
+      props.renderer !== renderer
     ) {
       return etch.update(this);
     }

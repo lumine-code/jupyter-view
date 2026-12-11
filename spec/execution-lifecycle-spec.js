@@ -198,10 +198,11 @@ describe("notebook execution requests and provider lifecycle", () => {
       etch.updateSync(view);
       expect(view.element.textContent).toBe("older");
 
-      const revision = view.rendererRevision;
+      const render = spyOn(older, "renderDisplay").and.callThrough();
       const duplicate = publish("jupyter.output", older);
       duplicate.dispose();
-      expect(view.rendererRevision).toBe(revision);
+      etch.updateSync(view);
+      expect(render).not.toHaveBeenCalled();
       expect(view.element.textContent).toBe("older");
 
       olderEdge.dispose();
@@ -211,6 +212,69 @@ describe("notebook execution requests and provider lifecycle", () => {
       view.destroy();
     }
   });
+
+  for (const withSurvivor of [true, false]) {
+    const expected = withSurvivor ? "surviving renderer" : "stored output";
+    it(`renders ${expected} while an earlier cleanup withdraws the output provider`, async () => {
+      const etch = require("@lumine-code/etch");
+      const OutputView = require("../lib/output-view");
+      const outputRenderer = require("../lib/output-renderer");
+      const hub = lumine.packages.serviceHub;
+      const survivor = {
+        normalizeOutput: (output) => output,
+        renderDisplay: () => etch.dom("span", null, "surviving renderer"),
+      };
+      if (withSurvivor) publish("jupyter.output", survivor);
+      const output = Object.freeze({
+        output_type: "stream",
+        name: "stdout",
+        text: "stored output",
+      });
+      const props = { outputs: [output] };
+      const cleanupView = new OutputView(props);
+      const automaticView = new OutputView(props);
+      const retiring = {
+        normalizeOutput: (value) => value,
+        renderDisplay: jasmine
+          .createSpy("retiring renderer")
+          .and.callFake(() => etch.dom("span", null, "retiring renderer")),
+      };
+      const publications = { registrations: new CompositeDisposable() };
+      let renderedDuringCleanup, selectedDuringCleanup;
+      edges.add(
+        hub.consume(
+          "spec.before-notebook-output",
+          "1.0.0",
+          () =>
+            new Disposable(() => {
+              selectedDuringCleanup = outputRenderer.get();
+              etch.updateSync(cleanupView);
+              renderedDuringCleanup = cleanupView.element.textContent;
+            }),
+        ),
+        publications.registrations,
+      );
+      try {
+        hub.provideForActivation("spec.before-notebook-output", { "1.0.0": {} }, publications);
+        hub.provideForActivation("jupyter.output", { "1.0.0": retiring }, publications);
+        await new Promise((resolve) => lumine.views.updateDocument(resolve));
+        expect(cleanupView.element.textContent).toBe("retiring renderer");
+        expect(automaticView.element.textContent).toBe("retiring renderer");
+        retiring.renderDisplay.calls.reset();
+
+        publications.registrations.dispose();
+        await new Promise((resolve) => lumine.views.updateDocument(resolve));
+
+        expect(selectedDuringCleanup).toBe(withSurvivor ? survivor : null);
+        expect(renderedDuringCleanup).toBe(expected);
+        expect(automaticView.element.textContent).toBe(expected);
+        expect(retiring.renderDisplay).not.toHaveBeenCalled();
+      } finally {
+        cleanupView.destroy();
+        automaticView.destroy();
+      }
+    });
+  }
 
   it("does not revoke newer execution and rendering providers with stale disposables", () => {
     const previous = publish("jupyter.execution", runtime());
