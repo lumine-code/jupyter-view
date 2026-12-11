@@ -1,5 +1,5 @@
 const etch = require("@lumine-code/etch");
-const { CompositeDisposable, Emitter } = require("lumine");
+const { CompositeDisposable, Disposable, Emitter } = require("lumine");
 
 describe("notebook kernel toolbar", () => {
   const signals = ["interrupt", "restart", "shutdown"];
@@ -169,6 +169,38 @@ describe("notebook kernel toolbar", () => {
     olderEdge.dispose();
     etch.updateSync(view);
     expect(disabled()).toEqual([true, true, true]);
+  });
+
+  it("uses the live fallback during cleanup of an earlier publication in the retiring activation", () => {
+    const olderSession = session("older", 1);
+    const older = makeProvider();
+    older.bind(olderSession, { canRestart: false });
+    publish(older);
+    const retiring = makeProvider(session("retiring", 2));
+    const publications = { registrations: new CompositeDisposable() };
+    const hub = lumine.packages.serviceHub;
+    edges.add(
+      hub.consume(
+        "spec.before-notebook-kernel",
+        "^1.0.0",
+        () => new Disposable(() => button("interrupt").click()),
+      ),
+      publications.registrations,
+    );
+    hub.provideForActivation("spec.before-notebook-kernel", { "1.0.0": {} }, publications);
+    hub.provideForActivation("jupyter.kernel", { "1.0.0": retiring }, publications);
+    etch.updateSync(view);
+    expect(disabled()).toEqual([false, false, false]);
+
+    publications.registrations.dispose();
+    expect(older.signalKernelForItem).toHaveBeenCalledOnceWith(notebook, {
+      session: olderSession,
+      generation: 1,
+      signal: "interrupt",
+    });
+    expect(retiring.signalKernelForItem).not.toHaveBeenCalled();
+    etch.updateSync(view);
+    expect(disabled()).toEqual([false, true, false]);
   });
 
   it("keeps identical provider registrations distinct during toolbar dispatch", () => {
