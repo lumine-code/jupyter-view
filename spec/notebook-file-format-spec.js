@@ -2,6 +2,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const NotebookDocument = require("../lib/notebook-document");
+const NotebookDocumentRegistry = require("../lib/notebook-document-registry");
 const JupyterNotebookEditor = require("../lib/jupyter-notebook-editor");
 
 function notebook(source = "zażółć") {
@@ -53,6 +54,25 @@ describe("notebook file format identity", () => {
     editor = new JupyterNotebookEditor(document_);
     await editor._sourceEditorSetupPromise;
     return editor.getFileTextEditor();
+  }
+
+  async function pauseFileReplacement() {
+    const target = await fs.promises.realpath(filePath);
+    const rename = fs.promises.rename.bind(fs.promises);
+    let entered = false;
+    let release;
+    const barrier = new Promise((resolve) => (release = resolve));
+    spyOn(fs.promises, "rename").and.callFake(async (from, to) => {
+      if (to === target && !entered) {
+        entered = true;
+        await barrier;
+      }
+      return rename(from, to);
+    });
+    return {
+      wait: () => globalThis.conditionPromise(() => entered, "notebook replacement"),
+      release,
+    };
   }
 
   it("exposes the ipynb source as read-only UTF-8", async () => {
@@ -146,6 +166,172 @@ describe("notebook file format identity", () => {
     expect(bytes.replace(/\r\n/g, "")).not.toContain("\n");
     expect(Array.from(sourceEditor.getLineEndings())).toEqual(["\r\n"]);
     expect(document_.getFileState()).toBe("unmodified");
+  });
+
+  it("preserves a newer invalid source draft while a save normalizes mixed line endings", async () => {
+    const original = "earlier revision";
+    const mixed = withLineEndings(notebook(original), "\n").replace("\n", "\r\n");
+    const sourceEditor = await openFile(mixed);
+    const replacement = await pauseFileReplacement();
+    const saving = editor.save();
+    const draft = sourceEditor.getText() + "\n{ unfinished user draft";
+    try {
+      await replacement.wait();
+      sourceEditor.setText(draft);
+      expect(document_.isModified()).toBe(true);
+    } finally {
+      replacement.release();
+    }
+    expect(await saving).toBe(true);
+    await globalThis.conditionPromise(
+      () => !editor.sourceController.scheduled,
+      "snapshot after mixed-line-ending save",
+    );
+
+    const persisted = fs.readFileSync(filePath, "utf8");
+    expect(persisted).toContain("\r\n");
+    expect(persisted.replace(/\r\n/g, "")).not.toContain("\n");
+    expect(JSON.parse(persisted).cells[0].source).toEqual([original]);
+    expect(sourceEditor.getText()).toBe(draft);
+    expect(document_.getFileState()).toBe("modified");
+    expect(await editor.save()).toBe(false);
+    expect(fs.readFileSync(filePath, "utf8")).toBe(persisted);
+    expect(
+      document_.serializeState().sourceControllerState.bufferState.textSnapshot.toString(),
+    ).toBe(draft);
+  });
+
+  it("still applies a large source edit that starts parsing during a save", async () => {
+    const original = "earlier revision";
+    const sourceEditor = await openFile(withLineEndings(notebook(original), "\n"));
+    const replacement = await pauseFileReplacement();
+    const codec = require("../lib/notebook-json");
+    const parseSource = codec.parseSource;
+    let resumeParsing;
+    const barrier = new Promise((resolve) => (resumeParsing = resolve));
+    spyOn(codec, "parseSource").and.callFake(async (...args) => {
+      await barrier;
+      return parseSource(...args);
+    });
+
+    const saving = editor.save();
+    const newerSource = "new draft " + "x".repeat(1024 * 1024);
+    const draft = withLineEndings(notebook(newerSource), "\n");
+    let parsing;
+    try {
+      await replacement.wait();
+      sourceEditor.setText(draft);
+      parsing = editor.sourceController.pendingParse;
+      expect(parsing).toBeDefined();
+      expect(document_.getFileState()).toBe("modified");
+      replacement.release();
+      expect(await saving).toBe(true);
+      expect(JSON.parse(fs.readFileSync(filePath, "utf8")).cells[0].source).toEqual([original]);
+    } finally {
+      replacement.release();
+      resumeParsing();
+    }
+    await parsing;
+    expect(document_.getCell(0).source === newerSource).toBe(true);
+    expect(sourceEditor.getText() === draft).toBe(true);
+    expect(document_.getFileState()).toBe("modified");
+    expect(await editor.save()).toBe(true);
+    expect(JSON.parse(fs.readFileSync(filePath, "utf8")).cells[0].source[0] === newerSource).toBe(
+      true,
+    );
+    expect(document_.getFileState()).toBe("unmodified");
+  });
+
+  it("keeps valid source edits with inherited history metadata dirty until saved", async () => {
+    const sourceEditor = await openFile(withLineEndings(notebook("on disk"), "\n"));
+    document_.updateCellSource(0, "accepted revision", editor);
+    const replacement = await pauseFileReplacement();
+    const saving = editor.save();
+    const draft = sourceEditor.getText().replace("accepted revision", "new source draft");
+    try {
+      await replacement.wait();
+      sourceEditor.setText(draft);
+      expect(document_.getCell(0).source).toBe("new source draft");
+    } finally {
+      replacement.release();
+    }
+    expect(await saving).toBe(true);
+    expect(JSON.parse(fs.readFileSync(filePath, "utf8")).cells[0].source).toEqual([
+      "accepted revision",
+    ]);
+    expect(sourceEditor.getText()).toBe(draft);
+    expect(document_.getFileState()).toBe("modified");
+    expect(document_.serializeState().notebookData.cells[0].sourceSnapshot.toString()).toBe(
+      "new source draft",
+    );
+
+    await editor.undoCellOperation();
+    expect(document_.getCell(0).source).toBe("accepted revision");
+    expect(document_.getFileState()).toBe("unmodified");
+    await editor.redoCellOperation();
+    expect(document_.getCell(0).source).toBe("new source draft");
+    expect(document_.getFileState()).toBe("modified");
+
+    expect(await editor.save()).toBe(true);
+    expect(JSON.parse(fs.readFileSync(filePath, "utf8")).cells[0].source).toEqual([
+      "new source draft",
+    ]);
+    await editor.undoCellOperation();
+    expect(document_.getCell(0).source).toBe("accepted revision");
+    expect(document_.getFileState()).toBe("modified");
+    await editor.redoCellOperation();
+    expect(document_.getCell(0).source).toBe("new source draft");
+    expect(document_.getFileState()).toBe("unmodified");
+
+    document_.updateCellSource(0, "cell editor change", editor);
+    editor.sourceController.commitSnapshot("test", editor);
+    await editor.undoCellOperation();
+    expect(document_.getCell(0).source).toBe("new source draft");
+    expect(document_.getFileState()).toBe("unmodified");
+    await editor.redoCellOperation();
+    expect(document_.getCell(0).source).toBe("cell editor change");
+    expect(document_.getFileState()).toBe("modified");
+  });
+
+  it("recovers a valid dirty source edit and the saved history state", async () => {
+    const sourceEditor = await openFile(withLineEndings(notebook("original file"), "\n"));
+    const savedSource = sourceEditor.getText().replace("original file", "saved raw edit");
+    sourceEditor.setText(savedSource);
+    expect(await editor.save()).toBe(true);
+    const draft = savedSource.replace("saved raw edit", "unsaved raw edit");
+    sourceEditor.setText(draft);
+    const documentId = document_.id;
+    const state = document_.serializeState();
+    const editedHistoryStateId = document_.currentHistoryStateId;
+    const watchedFile = document_.file;
+    editor.destroy();
+    await watchedFile.closed;
+
+    const registry = new NotebookDocumentRegistry({ [documentId]: state });
+    try {
+      document_ = await registry.getOrCreateDocumentById(documentId);
+      editor = new JupyterNotebookEditor(document_);
+      await editor._sourceEditorSetupPromise;
+      expect(editor.getFileTextEditor().getText()).toBe(draft);
+      expect(document_.getCell(0).source).toBe("unsaved raw edit");
+      expect(document_.currentHistoryStateId).toBe(editedHistoryStateId);
+      expect(document_.getFileState()).toBe("modified");
+      await editor.undoCellOperation();
+      expect(editor.getFileTextEditor().getText()).toBe(savedSource);
+      expect(document_.getCell(0).source).toBe("saved raw edit");
+      expect(document_.getFileState()).toBe("unmodified");
+      await editor.redoCellOperation();
+      expect(document_.getCell(0).source).toBe("unsaved raw edit");
+      expect(document_.getFileState()).toBe("modified");
+      expect(JSON.parse(fs.readFileSync(filePath, "utf8")).cells[0].source).toEqual([
+        "saved raw edit",
+      ]);
+    } finally {
+      const restoredFile = document_?.file;
+      editor?.destroy();
+      registry.destroy();
+      await restoredFile?.closed;
+    }
   });
 
   it("redetects line endings after an external reload", async () => {
