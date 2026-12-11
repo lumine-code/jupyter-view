@@ -549,4 +549,28 @@ describe("live notebook MCP control", () => {
       tools.find((tool) => tool.name === "WaitForJupyterNotebookChange").annotations.readOnlyHint,
     ).toBe(true);
   });
+
+  it("keeps each wait on its captured notebook and preserves the first terminal event", async () => {
+    const first = await registry.createUntitledDocument();
+    const second = await registry.createUntitledDocument();
+    const [a, b] = control.listNotebooks().notebooks;
+    const request = { notebookId: a.notebookId, afterRevision: a.changeRevision };
+    const one = new AbortController();
+    const two = new AbortController();
+    const firstWait = control.waitForNotebookChange(request, { signal: one.signal });
+    request.notebookId = b.notebookId;
+    request.afterRevision = b.changeRevision;
+    const secondWait = control.waitForNotebookChange(request, { signal: two.signal });
+
+    second.destroy();
+    expect(control.waits.size).toBe(1);
+    two.abort();
+    one.abort();
+    expect(control.waits.size).toBe(0);
+    first.destroy();
+    await expectAsync(firstWait).toBeRejectedWithError(/cancelled/);
+    expect(await secondWait).toEqual(
+      jasmine.objectContaining({ notebookId: second.id, closed: true }),
+    );
+  });
 });

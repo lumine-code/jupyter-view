@@ -76,4 +76,20 @@ describe("notebook metadata", () => {
     controller.abort();
     await expectAsync(editor.getMetadata({ signal: controller.signal })).toBeRejected();
   });
+
+  it("releases a cancelled metadata reader while another reader awaits the same source", async () => {
+    const source = Promise.withResolvers();
+    spyOn(editor.sourceEditor, "getMetadata").and.returnValue(source.promise);
+    const controller = new AbortController();
+    const first = editor.getMetadata({ signal: controller.signal });
+    const second = editor.getMetadata();
+    const reason = new Error("Metadata view closed");
+    controller.abort(reason);
+    await expectAsync(first).toBeRejectedWith(reason);
+    source.resolve([{ id: "text", title: "Text", rows: [] }]);
+    expect((await second).map((section) => section.id)).toEqual([
+      "notebook",
+      "notebook-source-text",
+    ]);
+  });
 });
