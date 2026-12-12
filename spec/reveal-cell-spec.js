@@ -28,9 +28,6 @@ describe("JupyterNotebookEditor.revealCell", () => {
     const schedule = frames.schedule.bind(frames);
     spyOn(frames, "schedule").and.callFake((request) => {
       if (!request.onCancel) return schedule(request);
-      request.window = editor.getElement().ownerDocument.defaultView;
-      request.frame = 0;
-      request.cancel = () => {};
       const run = () => {
         if (frames.pending.delete(request)) request.callback(0);
       };

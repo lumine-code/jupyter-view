@@ -45,6 +45,23 @@ describe("Notebook presentation frames", () => {
     frames.destroy();
   });
 
+  it("keeps independent requests and their ordering on a repeated attachment", () => {
+    const window = nativeWindow();
+    const frames = new PresentationFrames({ ownerDocument: { defaultView: window } });
+    const events = [];
+    frames.request((time) => events.push(["scroll", time]));
+    frames.request((time) => events.push(["reveal", time]));
+    frames.didAttachToWindow();
+    expect(window.callbacks.length).toBe(2);
+    for (const deliver of window.callbacks) deliver(31);
+    expect(events).toEqual([
+      ["scroll", 31],
+      ["reveal", 31],
+    ]);
+    expect(frames.pending.size).toBe(0);
+    frames.destroy();
+  });
+
   it("retires every pending frame when the notebook is destroyed", () => {
     const window = nativeWindow();
     const frames = new PresentationFrames({ ownerDocument: { defaultView: window } });
@@ -59,5 +76,16 @@ describe("Notebook presentation frames", () => {
     expect(onCancel).toHaveBeenCalledTimes(2);
     expect(frames.request(callback, onCancel)).toBeNull();
     expect(onCancel).toHaveBeenCalledTimes(3);
+  });
+
+  it("releases the request when the target window cannot schedule a frame", () => {
+    const window = nativeWindow();
+    const frames = new PresentationFrames({ ownerDocument: { defaultView: window } });
+    spyOn(window, "requestAnimationFrame").and.throwError("window closed");
+    const cancel = jasmine.createSpy("release request");
+    expect(() => frames.request(() => {}, cancel)).toThrowError("window closed");
+    expect(frames.pending.size).toBe(0);
+    frames.destroy();
+    expect(cancel).toHaveBeenCalledTimes(1);
   });
 });
