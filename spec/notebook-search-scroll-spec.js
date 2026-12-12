@@ -2,19 +2,13 @@ const { TextBuffer } = require("lumine");
 const NotebookSearchAdapter = require("../lib/notebook-search");
 
 describe("notebook search scrolling", () => {
-  let adapter, editor, buffer;
+  let adapter, editor;
 
-  beforeEach(() => {
-    buffer = new TextBuffer("abc");
-    editor = {
-      getBuffer: () => buffer,
-      getCursorBufferPosition: () => ({ row: 0, column: 0 }),
-      setSelectedBufferRange: jasmine.createSpy("select result"),
-      scrollToCursorPosition: jasmine.createSpy("reveal result"),
-    };
+  beforeEach(async () => {
+    editor = lumine.workspace.buildTextEditor({ buffer: new TextBuffer("abc") });
     const cellView = { editor, focus() {} };
-    adapter = Object.create(NotebookSearchAdapter.prototype);
-    adapter.notebookEditor = {
+    adapter = new NotebookSearchAdapter({
+      document: { cells: [{ id: "cell" }] },
       activeCellIndex: 0,
       setActiveCell() {},
       view: {
@@ -22,33 +16,35 @@ describe("notebook search scrolling", () => {
         scrollToCell() {},
         getCellView: () => cellView,
       },
-    };
-    adapter.matches = [{ cellIndex: 0, start: 1, end: 2 }];
-    adapter.emitter = { emit() {} };
-    adapter._cells = () => [{ id: "cell" }];
-    adapter._clearSearchSelections = () => {};
-    adapter._clearHighlights = () => {};
-    adapter._highlight = () => {};
+    });
+    await adapter.search({ findPattern: "b", getFindPatternRegex: () => /b/g });
+    spyOn(editor, "setSelectedBufferRange").and.callThrough();
+    spyOn(editor, "scrollToCursorPosition");
   });
 
-  afterEach(() => buffer.destroy());
+  afterEach(() => {
+    adapter.destroy();
+    editor.destroy();
+  });
 
   for (const method of ["selectNext", "selectPrevious", "selectFirstFromCursor", "selectAll"]) {
-    it(`uses the caller's nearest mode for ${method}`, () => {
-      adapter[method]({ mode: "nearest" });
+    it(`uses the caller's nearest mode for ${method}`, async () => {
+      expect((await adapter[method]({ mode: "nearest" })).found).toBeTrue();
       expect(editor.scrollToCursorPosition).toHaveBeenCalledOnceWith({ mode: "nearest" });
-      expect(editor.setSelectedBufferRange).toHaveBeenCalledOnceWith(
-        [
-          [0, 1],
-          [0, 2],
-        ],
-        { flash: true, autoscroll: false },
-      );
+      expect(editor.getSelectedBufferRange()).toEqual([
+        [0, 1],
+        [0, 2],
+      ]);
+      expect(editor.setSelectedBufferRange).toHaveBeenCalledTimes(1);
+      expect(editor.setSelectedBufferRange.calls.first().args[1]).toEqual({
+        flash: true,
+        autoscroll: false,
+      });
     });
   }
 
-  it("defaults direct result navigation to the shared zone", () => {
-    adapter.selectNext();
+  it("defaults direct result navigation to the shared zone", async () => {
+    expect((await adapter.selectNext()).found).toBeTrue();
     expect(editor.scrollToCursorPosition).toHaveBeenCalledOnceWith({ mode: "zone" });
   });
 });
