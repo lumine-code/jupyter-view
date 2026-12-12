@@ -211,7 +211,7 @@ describe("notebook persistence and ownership", () => {
     registries.push(registry);
     await expectAsync(registry.getOrCreateDocument(filePath)).toBeRejected();
     expect(registry.getDocuments()).toEqual([]);
-    expect(registry._loadingPromises.size).toBe(0);
+    expect(registry._loadingPromisesById.size).toBe(0);
     expect(fs.readFileSync(filePath, "utf8")).toBe("broken content");
   });
 
@@ -242,6 +242,22 @@ describe("notebook persistence and ownership", () => {
     const [firstDocument, secondDocument] = await Promise.all([first, second]);
     expect(firstDocument).toBe(secondDocument);
     expect(secondDocument.getCell(0).source).toBe("original");
+  });
+
+  it("keeps a pending load bound to its document when the path changes", async () => {
+    const registry = new NotebookDocumentRegistry();
+    registries.push(registry);
+    const original = path.join(directory, "before.ipynb");
+    const moved = path.join(directory, "after.ipynb");
+    const loading = registry.getOrCreateDocumentFromData(original, notebook());
+    const pending = registry.getDocument(original);
+    pending.setPath(moved);
+    const same = registry.getOrCreateDocument(moved);
+    const replacement = registry.getOrCreateDocumentFromData(original, notebook("markdown"));
+    expect(await same).toBe(await loading);
+    expect((await replacement).getCell(0).type).toBe("markdown");
+    expect(registry.getDocument(original)).toBe(await replacement);
+    expect(registry.getDocument(moved)).toBe(pending);
   });
 
   it("does not resurrect a registry when a file load finishes after teardown", async () => {

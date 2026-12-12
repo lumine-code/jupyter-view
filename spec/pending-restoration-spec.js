@@ -36,6 +36,26 @@ describe("pending notebook view ownership", () => {
     expect(registry._pendingViews.size).toBe(0);
   });
 
+  it("publishes the restored document binding without announcing a spurious path change", async () => {
+    const editor = NotebookEditor.deserialize(
+      { documentId: "document", filePath: null },
+      { documentRegistry: registry },
+    );
+    const changedPath = jasmine.createSpy("path");
+    const bindings = [];
+    editor.onDidChangePath(changedPath);
+    editor.onDidChangeURI((uri) => bindings.push([uri, editor.getPaneItemDocument()]));
+    try {
+      await editor._loadingPromise;
+      expect(bindings.length).toBe(1);
+      expect(bindings[0][0]).toBeNull();
+      expect(bindings[0][1]).toBe(editor.document);
+      expect(changedPath).not.toHaveBeenCalled();
+    } finally {
+      editor.destroy();
+    }
+  });
+
   it("keeps the shared load for a surviving split when the earlier placeholder closes", async () => {
     const first = NotebookEditor.deserialize(
       { documentId: "document" },

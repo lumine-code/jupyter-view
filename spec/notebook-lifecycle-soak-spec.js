@@ -97,7 +97,6 @@ describe("notebook lifecycle under repeated use", () => {
     const closeRegistry = (registry) => {
       expect(registry.documents.size).toBe(0);
       expect(registry.documentsById.size).toBe(0);
-      expect(registry._loadingPromises.size).toBe(0);
       expect(registry._loadingPromisesById.size).toBe(0);
       expect(registry._pendingViews.size).toBe(0);
       registry.destroy();

@@ -75,9 +75,60 @@ describe("notebook native path ownership", () => {
   it("keeps reopening the same literal path on one shared document", async () => {
     const file = notebook("same.ipynb", "owned source");
     const first = await open(file);
-    const second = await open(file);
+    const unrelated = await open(notebook("other.ipynb", "unrelated"));
+    const read = spyOn(unrelated, "getPath").and.callThrough();
+    const lookup = spyOn(lumine.workspace, "getPaneItemsForURI").and.callThrough();
+    const second = await main.openNotebook(file);
+    editors.push(second);
     expect(second.document).toBe(first.document);
     expect(second.document.getCell(0).source).toBe("owned source");
+    expect(lookup).toHaveBeenCalledWith(file);
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it("reindexes both notebook views on Save As and later file moves", async () => {
+    const original = notebook("original.ipynb", "owned source");
+    const saved = path.join(directory, "saved.ipynb");
+    const moved = path.join(directory, "moved.ipynb");
+    const first = await open(original);
+    const second = first.copy();
+    editors.push(second);
+    lumine.workspace.paneForItem(first).splitRight({ items: [second] });
+    const registry = main.getDocumentRegistry();
+    const uris = [];
+    first.onDidChangeURI((value) => uris.push(value));
+    const views = (file) => lumine.workspace.getPaneItemsForURI(file);
+
+    expect(await first.saveAs(saved)).toBe(true);
+    expect(views(original)).toEqual([]);
+    expect(views(saved)).toEqual([first, second]);
+    expect(registry.getDocument(original)).toBeUndefined();
+    first.document.setPath(moved);
+    expect(views(saved)).toEqual([]);
+    expect(views(moved)).toEqual([first, second]);
+    expect(registry.getDocument(saved)).toBeUndefined();
+    expect(registry.getDocument(moved)).toBe(first.document);
+    expect(uris).toEqual([saved, moved]);
+  });
+
+  it("rechecks an opening placeholder when its restored ID belongs to another path", async () => {
+    const previous = notebook("previous.ipynb", "previous source");
+    const current = notebook("current.ipynb", "current source");
+    const notebookEditor = await open(current);
+    const placeholder = main.deserializeNotebookEditor({
+      filePath: previous,
+      documentId: notebookEditor.document.id,
+    });
+    editors.push(placeholder);
+    lumine.workspace.paneForItem(notebookEditor).addItem(placeholder);
+    expect(lumine.workspace.getPaneItemsForURI(previous)).toEqual([placeholder]);
+    const opening = main.openNotebook(previous);
+    const reopened = await opening;
+    editors.push(reopened);
+    expect(reopened.document).not.toBe(notebookEditor.document);
+    expect(reopened.document.getCell(0).source).toBe("previous source");
+    expect(lumine.workspace.getPaneItemsForURI(previous)).toEqual([]);
+    expect(lumine.workspace.getPaneItemsForURI(current)).toContain(placeholder);
   });
 
   it("keeps the native case alias when this filesystem accepts it", async () => {
