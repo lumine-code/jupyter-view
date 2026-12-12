@@ -172,6 +172,63 @@ describe("untitled notebook file state", () => {
     expect(editor.getFileState()).toBe("unmodified");
   });
 
+  it("saves debounced input from a sibling split when the other view initiates the save", async () => {
+    const editor = await createEditor();
+    const copy = editor.copy();
+    editors.push(copy);
+    await copy._sourceEditorSetupPromise;
+    const filePath = path.join(directory, "shared.ipynb");
+    copy.getCellEditor(1).insertText("from the split");
+    expect(editor.document.getCell(0).source).toBe("");
+    expect(await editor.saveAs(filePath)).toBe(true);
+    expect(JSON.parse(fs.readFileSync(filePath, "utf8")).cells[0].source.join("")).toBe(
+      "from the split",
+    );
+    expect(editor.getFileState()).toBe("unmodified");
+  });
+
+  it("rolls back a failed Save As and keeps the untitled edits available for recovery", async () => {
+    const registry = createRegistry();
+    const editor = await createEditor(registry);
+    editor.getCellEditor(1).insertText("keep pending input");
+    const missing = path.join(directory, "unavailable", "failed.ipynb");
+    expect(await editor.saveAs(missing)).toBe(false);
+    expect(editor.getPath()).toBeNull();
+    expect(editor.sourceEditor.getPath()).toBeUndefined();
+    expect(editor.getFileState()).toBe("modified");
+    expect(registry.getDocument(missing)).toBeUndefined();
+    const state = registry.serialize()[editor.document.id];
+    expect(state.filePath).toBeNull();
+    expect(state.notebookData.cells[0].sourceSnapshot.toString()).toBe("keep pending input");
+  });
+
+  it("retains the destination when a queued save succeeds after the first Save As fails", async () => {
+    const registry = createRegistry();
+    const editor = await createEditor(registry);
+    const filePath = path.join(directory, "retried.ipynb");
+    const document = editor.document;
+    const write = document._saveSnapshot.bind(document);
+    let first = true;
+    spyOn(document, "_saveSnapshot").and.callFake(async (snapshot) => {
+      if (!first) return write(snapshot);
+      first = false;
+      return false;
+    });
+    const saving = editor.saveAs(filePath);
+    const pending = registry.serialize()[document.id];
+    expect(pending.filePath).toBeNull();
+    expect(pending.notebookData.cells.length).toBe(1);
+    editor.getCellEditor(1).insertText("second revision");
+    const retry = editor.save();
+    expect(await saving).toBe(false);
+    expect(await retry).toBe(true);
+    expect(registry.getDocument(filePath)).toBe(document);
+    expect(editor.getFileState()).toBe("unmodified");
+    expect(JSON.parse(fs.readFileSync(filePath, "utf8")).cells[0].source.join("")).toBe(
+      "second revision",
+    );
+  });
+
   it("includes pending input when serializing a previously saved notebook", async () => {
     const editor = await createEditor();
     await editor.saveAs(path.join(directory, "saved.ipynb"));

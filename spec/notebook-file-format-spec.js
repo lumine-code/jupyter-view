@@ -363,6 +363,37 @@ describe("notebook file format identity", () => {
     expect(sourceEditor.getEncoding()).toBe("utf8");
   });
 
+  it("preserves an unparsed draft across a second snapshot before editor attachment", async () => {
+    const sourceEditor = await openFile(withLineEndings(notebook("saved cell"), "\n"));
+    const draft = '{ "cells": [ { "source": "not yet finished';
+    sourceEditor.setText(draft);
+    const id = document_.id;
+    const state = document_.serializeState();
+    const watched = document_.file;
+    editor.destroy();
+    await watched.closed;
+    const registry = new NotebookDocumentRegistry({ [id]: state });
+    try {
+      document_ = await registry.getOrCreateDocumentById(id);
+      expect(document_.isModified()).toBeTrue();
+      expect(document_.getFileState()).toBe("modified");
+      for (const stage of ["hydrated", "controller created"]) {
+        if (stage === "controller created") document_.getSourceController();
+        const snapshot = registry.serialize()[id];
+        expect(snapshot.notebookData.cells[0].sourceSnapshot.toString()).toBe("saved cell");
+        expect(snapshot.sourceControllerState.bufferState.textSnapshot.toString()).toBe(draft);
+      }
+      expect(await document_.save()).toBe(false);
+      editor = new JupyterNotebookEditor(document_);
+      await editor._sourceEditorSetupPromise;
+      expect(editor.getFileTextEditor().getText()).toBe(draft);
+      expect(document_.isModified()).toBeTrue();
+      expect(JSON.parse(fs.readFileSync(filePath, "utf8")).cells[0].source).toEqual(["saved cell"]);
+    } finally {
+      registry.destroy();
+    }
+  });
+
   it("rebuilds a clean restored source projection from the current disk revision", async () => {
     const sourceEditor = await openFile(withLineEndings(notebook("serialized"), "\n"));
     const documentId = document_.id;
