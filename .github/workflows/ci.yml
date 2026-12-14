@@ -149,15 +149,18 @@ jobs:
         if: runner.os == 'Linux'
         working-directory: lumine
         timeout-minutes: 20
+        env:
+          NOTEBOOK_CONTROL_SPEC_SHA: c4f2c2983c9e7a7e5aa34525dc99e77da64765ac
         run: |
           ln -s "$GITHUB_WORKSPACE/jupyter-view/node_modules" "$GITHUB_WORKSPACE/jupyter-view-original/node_modules"
-          cp ../jupyter-view/spec/native-path-ownership-spec.js ../jupyter-view-original/spec/
+          # Keep the original three-case contract on the historical runtime.
+          # Current ownership specs also exercise APIs added after that revision.
+          git -C ../jupyter-view-original fetch --depth=1 origin "$NOTEBOOK_CONTROL_SPEC_SHA"
+          git -C ../jupyter-view-original show "$NOTEBOOK_CONTROL_SPEC_SHA:spec/native-path-ownership-spec.js" > ../jupyter-view-original/spec/native-path-ownership-spec.js
           cp ../jupyter-view/diagnostics/posix-file-ownership-spec.js ../jupyter-view-original/diagnostics/
           # Adapt only the pinned control's cold lifecycle to current Core.
           # Its original notebook/document/path code stays byte-for-byte intact.
           node ../jupyter-view/script/prepare-native-control.js ../jupyter-view-original
-          # Run the identical native assertions against the historical runtime;
-          # its unrelated old pane fixtures target a retired Core contract.
           # Keep Xvfb authority outside test-owned scratch space and avoid its
           # temporary-directory cleanup replacing the test's exit status.
           set +e
@@ -166,11 +169,10 @@ jobs:
           set -e
           cat "$RUNNER_TEMP/notebook-original.log"
           test "$original_status" -eq 1
-          grep -E '[0-9]+ specs, 1 failure' "$RUNNER_TEMP/notebook-original.log"
-          if grep '\[FAIL\]' "$RUNNER_TEMP/notebook-original.log" | grep -Ev '^notebook native path ownership keeps case-distinct native files '; then
-            echo "Unexpected original notebook-runtime failure"
-            exit 1
-          fi
+          grep -Ex '[[:space:]]*3 specs, 1 failure' "$RUNNER_TEMP/notebook-original.log"
+          grep -Fx 'notebook native path ownership keeps case-distinct native files in separate documents [FAIL]' "$RUNNER_TEMP/notebook-original.log"
+          grep -Fx 'notebook native path ownership keeps reopening the same literal path on one shared document [pass]' "$RUNNER_TEMP/notebook-original.log"
+          grep -Fx 'notebook native path ownership keeps the native case alias when this filesystem accepts it [pass]' "$RUNNER_TEMP/notebook-original.log"
       - name: Run the Jasmine spec suite
         working-directory: lumine
         timeout-minutes: 20
