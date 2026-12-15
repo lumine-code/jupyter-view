@@ -60,6 +60,7 @@ describe("jupyter-view command scope", () => {
       "jupyter-view:clear-output",
       "jupyter-view:clear-all-outputs",
       "jupyter-view:run-cell",
+      "jupyter-view:move-down-and-run-cell",
       "jupyter-view:delete-cell",
       "jupyter-view:export-to-html",
       "jupyter-view:scroll-down",
@@ -68,10 +69,7 @@ describe("jupyter-view command scope", () => {
     }
   });
 
-  // The application menu dispatches at whatever holds focus, not at the file
-  // the command is about, so an item naming a notebook-scoped command would
-  // silently do nothing whenever focus had left the notebook.
-  it("names in the application menu only what dispatches from anywhere", () => {
+  it("keeps the application menu's run commands scoped to notebook focus", () => {
     const menu = JSON.parse(fs.readFileSync(path.join(__dirname, "..", "menus", "main.json")));
     const commands = [];
     const walk = (items) => {
@@ -83,8 +81,15 @@ describe("jupyter-view command scope", () => {
     walk(menu.menu);
 
     const own = commands.filter((name) => name.startsWith("jupyter-view:"));
-    expect(own.length).toBeGreaterThan(0);
-    for (const name of own) expect(GLOBAL_COMMANDS).toContain(name);
+    expect(own).toEqual([
+      ...GLOBAL_COMMANDS,
+      "jupyter-view:run-cell",
+      "jupyter-view:run-cell-and-move-down",
+      "jupyter-view:move-down-and-run-cell",
+      "jupyter-view:run-all",
+    ]);
+    for (const name of own.slice(GLOBAL_COMMANDS.length))
+      expect(lumine.commands.canDispatch(workspaceElement, name)).toBeFalse();
   });
 });
 

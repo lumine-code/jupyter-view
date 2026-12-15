@@ -13,6 +13,22 @@
             {
               "label": "Toggle Notebook",
               "command": "jupyter-view:toggle"
+            },
+            {
+              "label": "Run Cell",
+              "command": "jupyter-view:run-cell"
+            },
+            {
+              "label": "Run Cell and Move Down",
+              "command": "jupyter-view:run-cell-and-move-down"
+            },
+            {
+              "label": "Move Down and Run Cell",
+              "command": "jupyter-view:move-down-and-run-cell"
+            },
+            {
+              "label": "Run All",
+              "command": "jupyter-view:run-all"
             }
           ]
         }

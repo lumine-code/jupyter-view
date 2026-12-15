@@ -68,6 +68,7 @@
   },
 
   ".jupyter-notebook": {
+    "alt-j down": "jupyter-view:move-down-and-run-cell",
     "ctrl-enter": "jupyter-view:run-cell",
     "shift-enter": "jupyter-view:run-cell-and-move-down",
     "cmdorctrl-s": "jupyter-view:save",

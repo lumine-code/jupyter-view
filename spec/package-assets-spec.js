@@ -26,6 +26,7 @@ describe("jupyter-view package assets", () => {
     // jupyter-repl's execution service and its adapter integration.
     expect(keymap[".jupyter-notebook"]["ctrl-enter"]).toBe("jupyter-view:run-cell");
     expect(keymap[".jupyter-notebook"]["shift-enter"]).toBe("jupyter-view:run-cell-and-move-down");
+    expect(keymap[".jupyter-notebook"]["alt-j down"]).toBe("jupyter-view:move-down-and-run-cell");
 
     const menu = JSON.parse(read("menus/main.json"));
     expect(Array.isArray(menu.menu)).toBe(true);

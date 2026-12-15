@@ -44,6 +44,58 @@ describe("notebook execution requests and provider lifecycle", () => {
   };
   const event = () => ({ target: notebook._containerElement });
 
+  it("focuses and submits only the next cell in the invoked notebook and stops at the end", async () => {
+    const execution = runtime();
+    publish("jupyter.execution", execution);
+    const command = "jupyter-view:move-down-and-run-cell";
+    const second = notebook.document.insertCell(1, "code");
+    notebook.document.updateCellSource(1, "next()");
+    await globalThis.conditionPromise(() => notebook.getCellEditorById(second.id));
+    notebook.setActiveCell(0);
+    expect(lumine.commands.canDispatch(notebook._containerElement, command)).toBeTrue();
+    await lumine.commands.dispatch(notebook._containerElement, command);
+    expect(notebook.activeCellIndex).toBe(1);
+    const [request] = execution.execute.calls.first().args;
+    expect(request.item).toBe(notebook);
+    expect(request.targets.map((target) => target.id)).toEqual([second.id]);
+    expect(request.targets[0].source).toBe("next()");
+    expect(request.moveDown).toBeFalse();
+    expect(request.scope).toBe("active");
+    expect(lumine.commands.canDispatch(notebook._containerElement, command)).toBeFalse();
+    await main.executeNotebook("next", false, event());
+    expect(execution.execute).toHaveBeenCalledTimes(1);
+    expect(notebook.document.getCellCount()).toBe(2);
+    expect(active.activeCellIndex).toBe(0);
+  });
+
+  it("checks the next cell's grammar before moving", async () => {
+    const execution = runtime();
+    publish("jupyter.execution", execution);
+    const second = notebook.document.insertCell(1, "code");
+    await globalThis.conditionPromise(() => notebook.getCellEditorById(second.id));
+    notebook.setActiveCell(0);
+    notebook.setCellLanguage(1, lumine.grammars.nullGrammar.scopeName);
+    expect(main.canExecuteNotebook("next", event())).toBeFalse();
+    await main.executeNotebook("next", false, event());
+    expect(execution.execute).not.toHaveBeenCalled();
+    expect(notebook.activeCellIndex).toBe(0);
+  });
+
+  it("stops on an empty neighbour without starting code from a later cell", async () => {
+    const execution = runtime();
+    publish("jupyter.execution", execution);
+    const empty = notebook.document.insertCell(1, "code");
+    notebook.document.insertCell(2, "code");
+    notebook.document.updateCellSource(2, "later()");
+    await globalThis.conditionPromise(() => notebook.getCellEditorById(empty.id));
+    notebook.setActiveCell(0);
+    await main.executeNotebook("next", false, event());
+    expect(notebook.activeCellIndex).toBe(1);
+    const { targets } = execution.execute.calls.first().args[0];
+    expect(targets.map((target) => target.id)).toEqual([empty.id]);
+    expect(targets[0].executable).toBeFalse();
+  });
+
   it("hands off the dispatched notebook and active cell while another notebook is active", async () => {
     const second = notebook.document.insertCell(1, "code");
     notebook.document.updateCellSource(1, "other()");

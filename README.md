@@ -33,6 +33,7 @@ Commands available in `.jupyter-notebook-container`:
 
 - `jupyter-view:run-cell`: run the selected cell in the notebook's kernel,
 - `jupyter-view:run-cell-and-move-down`: run the selected cell and move on to the next,
+- `jupyter-view:move-down-and-run-cell` (`Alt-J Down`): move to the next existing cell and run it, staying there. At the last cell, leave the notebook unchanged,
 - `jupyter-view:run-all`: run every cell in the notebook,
 - `jupyter-view:clear-output`: clear active cell output,
 - `jupyter-view:clear-all-outputs`: clear all outputs,
