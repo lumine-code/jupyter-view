@@ -77,9 +77,11 @@ describe("notebook view", () => {
       );
       spyOn(extra.getDOMWindow(), "cancelAnimationFrame");
       const before = container.scrollTop;
-      view._smoothScrollBy(200);
+      const owner = extra.getDOMWindow();
+      spyOn(owner, "matchMedia").and.returnValue({ matches: false });
+      view.pageScroller.scroll(null, 1);
       expect(frames.length).toBe(1);
-      frames.shift()();
+      frames.shift()(owner.performance.now() + 16);
       expect(container.scrollTop).toBeGreaterThan(before);
       expect(container.scrollTop).toBeLessThan(before + 200);
     } finally {

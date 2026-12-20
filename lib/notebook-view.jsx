@@ -88,8 +88,6 @@ class NotebookView {
     this._autoScrollInterval = null;
     this._autoScrollSpeed = 0;
     this._mouseButtonDown = false; // Track mouse button state for selection
-    this._pendingScrollY = 0;
-    this._scrollAnimId = null;
     this._observedContainer = null;
     this._scrollEndInset = 0;
     this._scrollClientHeight = null;
@@ -154,6 +152,7 @@ class NotebookView {
   }
 
   prepareWindowChange() {
+    this.pageScroller?.interrupt();
     this.finishCellDrag();
     this._mouseButtonDown = false;
   }
@@ -507,6 +506,12 @@ class NotebookView {
       this._scrollEndInset = 0;
       this._scrollClientHeight = null;
       this._observedContainer = container;
+      this.pageScroller?.dispose();
+      this.pageScroller = lumine.scrollbars.createPageScroller?.(this.element, {
+        viewport: container,
+        getHeight: () => this.scrollViewportHeight(),
+        getScope: () => this._scrollPastEndConfigOptions,
+      });
       this._scrollGeometrySubscription = lumine.scrollbars.observe(container, (geometry) => {
         const heightChanged =
           this._scrollClientHeight != null && this._scrollClientHeight !== geometry.viewportHeight;
@@ -1342,7 +1347,7 @@ class NotebookView {
     }
 
     if (newScrollTop !== null) {
-      container.scrollTo({ top: newScrollTop, behavior: "smooth" });
+      (this.pageScroller ?? container).scrollTo({ top: newScrollTop, behavior: "smooth" });
     }
   }
 
@@ -1359,45 +1364,8 @@ class NotebookView {
   }
 
   revealScrollbars() {
+    this.pageScroller?.interrupt();
     if (this.cellsContainer) lumine.scrollbars.reveal(this.cellsContainer);
-  }
-
-  scrollUp() {
-    if (!this.cellsContainer) return;
-    this.revealScrollbars();
-    const scrollPos = lumine.config.get("jupyter-view.notebook.scrollPos") ?? 1;
-    this._smoothScrollBy(-this.scrollViewportHeight() * scrollPos);
-  }
-
-  scrollDown() {
-    if (!this.cellsContainer) return;
-    this.revealScrollbars();
-    const scrollPos = lumine.config.get("jupyter-view.notebook.scrollPos") ?? 1;
-    this._smoothScrollBy(+this.scrollViewportHeight() * scrollPos);
-  }
-
-  _smoothScrollBy(deltaY) {
-    const scrollDiv = lumine.config.get("jupyter-view.notebook.scrollDiv") ?? 20;
-    this._pendingScrollY = deltaY + (scrollDiv - 1) * Math.sign(deltaY);
-    if (this._scrollAnimId) return;
-    const animate = () => {
-      const container = this.cellsContainer;
-      if (!container || this._pendingScrollY === 0) {
-        this._scrollAnimId = null;
-        return;
-      }
-      const div = lumine.config.get("jupyter-view.notebook.scrollDiv") ?? 20;
-      const step = Math.trunc(this._pendingScrollY / div);
-      if (step !== 0) {
-        container.scrollTop += step;
-        this._pendingScrollY -= step;
-      } else {
-        container.scrollTop += this._pendingScrollY;
-        this._pendingScrollY = 0;
-      }
-      this._scrollAnimId = this._pendingScrollY !== 0 ? this.requestFrame(animate) : null;
-    };
-    this._scrollAnimId = this.requestFrame(animate);
   }
 
   destroy() {
@@ -1416,10 +1384,7 @@ class NotebookView {
     // Stop any drag lifecycle work before destroying its DOM.
     this.finishCellDrag();
 
-    if (this._scrollAnimId) {
-      this.cancelFrame(this._scrollAnimId);
-      this._scrollAnimId = null;
-    }
+    this.pageScroller?.dispose();
 
     // Remove global mouse up listener
     if (this._handleGlobalMouseUp) {

@@ -70,8 +70,10 @@ Commands available in `.jupyter-notebook-container`:
 - `jupyter-view:paste-cell-above`: paste cell above,
 - `jupyter-view:duplicate-cell`: duplicate cell,
 - `jupyter-view:merge-cell-below`: merge with cell below,
-- `jupyter-view:scroll-up`: scroll the notebook up by one page,
-- `jupyter-view:scroll-down`: scroll the notebook down by one page.
+- `jupyter-view:scroll-up` and `jupyter-view:scroll-down`: use Alt+Page Up or Alt+Page Down to scroll the notebook without changing the active cell,
+- `jupyter-view:scroll-up-precisely` and `jupyter-view:scroll-down-precisely`: add Shift for a quarter of the normal step and speed.
+
+Both command mode and cell editing use the shared **Scroll Step Distance**, **Scroll Step Duration** and **Smooth Scrolling** settings.
 
 Commands available in `.jupyter-output-container`:
 

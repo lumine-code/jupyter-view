@@ -42,15 +42,26 @@
     "o": "jupyter-view:toggle-cell-output",
     "i": "jupyter-view:toggle-cell-input",
 
-    "alt-pageup": "jupyter-view:scroll-up",
-    "alt-pagedown": "jupyter-view:scroll-down",
-
     "cmdorctrl-shift-up": "jupyter-view:move-cell-up",
     "cmdorctrl-shift-down": "jupyter-view:move-cell-down",
 
     "shift-m": "jupyter-view:merge-cell-below",
 
     "cmdorctrl-shift-d": "jupyter-view:duplicate-cell"
+  },
+
+  ".jupyter-notebook:focus": {
+    "alt-pageup": "jupyter-view:scroll-up",
+    "alt-pagedown": "jupyter-view:scroll-down",
+    "alt-shift-pageup": "jupyter-view:scroll-up-precisely",
+    "alt-shift-pagedown": "jupyter-view:scroll-down-precisely"
+  },
+
+  ".jupyter-notebook lumine-text-editor.jupyter-cell-editor:not([mini])": {
+    "alt-pageup": "jupyter-view:scroll-up",
+    "alt-pagedown": "jupyter-view:scroll-down",
+    "alt-shift-pageup": "jupyter-view:scroll-up-precisely",
+    "alt-shift-pagedown": "jupyter-view:scroll-down-precisely"
   },
 
   ".jupyter-notebook.edit-mode lumine-text-editor": {

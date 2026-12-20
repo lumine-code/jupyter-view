@@ -64,6 +64,8 @@ describe("jupyter-view command scope", () => {
       "jupyter-view:delete-cell",
       "jupyter-view:export-to-html",
       "jupyter-view:scroll-down",
+      "jupyter-view:scroll-down-precisely",
+      "jupyter-view:scroll-up-precisely",
     ]) {
       expect(names).toContain(name);
     }
@@ -87,6 +89,10 @@ describe("jupyter-view command scope", () => {
       "jupyter-view:run-cell-and-move-down",
       "jupyter-view:move-down-and-run-cell",
       "jupyter-view:run-all",
+      "jupyter-view:scroll-up",
+      "jupyter-view:scroll-down",
+      "jupyter-view:scroll-up-precisely",
+      "jupyter-view:scroll-down-precisely",
     ]);
     for (const name of own.slice(GLOBAL_COMMANDS.length))
       expect(lumine.commands.canDispatch(workspaceElement, name)).toBeFalse();
@@ -121,6 +127,88 @@ describe("jupyter-view notebook resolution", () => {
       // it so the real teardown still runs on both notebooks.
       editor._destroyed = false;
       editor.destroy();
+      if (document_ && document_.refCount <= 0) document_.destroy();
+    }
+  });
+
+  it("scrolls only the target notebook from command mode and from a cell editor", () => {
+    const view = dispatched.view;
+    const container = view.cellsContainer;
+    const initial = dispatched.activeCellIndex;
+    const selection = view.getSelectedCells();
+    const otherTop = active.view.cellsContainer.scrollTop;
+    lumine.config.set("editor.smoothScrolling", false);
+    lumine.config.set("editor.commandScrollDistance", 0.25);
+    dispatched._containerElement.style.cssText =
+      "position:fixed;top:0;left:0;width:500px;height:340px";
+    container.style.cssText = "height:240px;flex:none;overflow:auto";
+    const content = document.createElement("div");
+    content.style.height = "2000px";
+    content.style.flexShrink = "0";
+    container.append(content);
+    const page = (target, key, shiftKey = false) => {
+      for (const type of ["keydown", "keyup"]) {
+        target.dispatchEvent(
+          new KeyboardEvent(type, {
+            key,
+            code: key,
+            altKey: true,
+            shiftKey,
+            bubbles: true,
+            cancelable: true,
+          }),
+        );
+      }
+    };
+    view.element.focus();
+    const height = view.scrollViewportHeight();
+    expect(height).toBeGreaterThan(0);
+    container.scrollTop = 0;
+    page(view.element, "PageDown");
+    expect(container.scrollTop).toBeNear(height / 4);
+    page(view.element, "PageUp", true);
+    expect(container.scrollTop).toBeNear((3 * height) / 16);
+    view.setMode("edit");
+    const cell = dispatched.getCellEditor(1);
+    const position = cell.getCursorBufferPosition();
+    const input = cell.getElement().getComponent().getHiddenInput();
+    input.focus({ preventScroll: true });
+    container.scrollTop = 0;
+    page(input, "PageDown", true);
+    expect(container.scrollTop).toBeNear(view.scrollViewportHeight() / 16);
+    expect(cell.getCursorBufferPosition()).toEqual(position);
+    expect(dispatched.activeCellIndex).toBe(initial);
+    expect(view.getSelectedCells()).toEqual(selection);
+    expect(active.view.cellsContainer.scrollTop).toBe(otherTop);
+  });
+
+  it("uses the notebook's own viewport when Core has no step controller", async () => {
+    const scrollbars = lumine.scrollbars;
+    scrollbars.createPageScroller = undefined;
+    let legacy;
+    try {
+      legacy = await buildNotebook();
+      workspaceElement.appendChild(legacy._containerElement);
+      expect(legacy.view.pageScroller).toBeUndefined();
+      const container = legacy.view.cellsContainer;
+      const scrollBy = spyOn(container, "scrollBy");
+      spyOn(legacy.view, "scrollViewportHeight").and.returnValue(240);
+      const index = legacy.activeCellIndex;
+
+      expect(
+        lumine.commands.canDispatch(legacy._containerElement, "jupyter-view:scroll-down"),
+      ).toBeTrue();
+      await lumine.commands.dispatch(legacy._containerElement, "jupyter-view:scroll-down");
+      await lumine.commands.dispatch(legacy._containerElement, "jupyter-view:scroll-up-precisely");
+      expect(scrollBy.calls.allArgs()).toEqual([
+        [{ top: 240, behavior: "smooth" }],
+        [{ top: -60, behavior: "smooth" }],
+      ]);
+      expect(legacy.activeCellIndex).toBe(index);
+    } finally {
+      delete scrollbars.createPageScroller;
+      const document_ = legacy?.document;
+      legacy?.destroy();
       if (document_ && document_.refCount <= 0) document_.destroy();
     }
   });

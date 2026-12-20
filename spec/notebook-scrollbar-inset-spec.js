@@ -57,6 +57,35 @@ describe("notebook horizontal overlay clearance", () => {
     );
   }
 
+  for (const smooth of [false, true]) {
+    it(`stops a cell reveal before its first frame at the top with smooth scrolling ${smooth}`, async () => {
+      jasmine.useRealClock();
+      lumine.config.set("editor.smoothScrolling", smooth);
+      await mount();
+      expect(container.scrollTop).toBe(0);
+      view.scrollToCell(7);
+      view.pageScroller.scroll(null, -1);
+      await view.pageScroller.finished;
+      await settle();
+      expect(container.scrollTop).toBe(0);
+    });
+
+    it(`takes over a native cell reveal with smooth scrolling ${smooth}`, async () => {
+      jasmine.useRealClock();
+      lumine.config.set("editor.smoothScrolling", smooth);
+      await mount();
+      view.scrollToCell(7);
+      await globalThis.waitForFrames(() => container.scrollTop >= 80, {
+        description: "last cell scrolling into view",
+      });
+      const target = container.scrollTop - view.scrollViewportHeight() / 4;
+      view.pageScroller.scroll(null, -1);
+      await view.pageScroller.finished;
+      await settle();
+      expect(container.scrollTop).toBeNear(target);
+    });
+  }
+
   for (const layout of ["overlay", "gutter"]) {
     it(`reveals the final cell above the ${layout} rail without scroll-past-end`, async () => {
       await mount({ layout });

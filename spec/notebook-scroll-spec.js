@@ -43,10 +43,10 @@ describe("notebook editor scrolling", () => {
     expect(container.scrollTo).not.toHaveBeenCalled();
   });
 
-  it("reports a page navigation request before its animation can move a boundary", () => {
-    spyOn(view, "_smoothScrollBy");
-    view.scrollDown();
-    expect(lumine.scrollbars.reveal).toHaveBeenCalledOnceWith(container);
+  it("interrupts a pending scroll step before revealing a cursor", () => {
+    view.pageScroller = { interrupt: jasmine.createSpy("interrupt") };
+    reveal(3, [0, 100]);
+    expect(view.pageScroller.interrupt).toHaveBeenCalled();
   });
 
   it("lands a downward navigation at the configured lower bound", () => {
@@ -91,14 +91,10 @@ describe("notebook editor scrolling", () => {
   });
 
   it("uses the visible page height without compensating a gutter twice", () => {
-    const scroll = spyOn(view, "_smoothScrollBy");
-    lumine.config.set("jupyter-view.notebook.scrollPos", 1);
     view._scrollEndInset = 10;
-    view.scrollDown();
-    expect(scroll).toHaveBeenCalledWith(190);
+    expect(view.scrollViewportHeight()).toBe(190);
     view._scrollEndInset = 0;
     container.clientHeight = 190;
-    view.scrollUp();
-    expect(scroll).toHaveBeenCalledWith(-190);
+    expect(view.scrollViewportHeight()).toBe(190);
   });
 });

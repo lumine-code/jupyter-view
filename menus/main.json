@@ -14,6 +14,7 @@
               "label": "Toggle Notebook",
               "command": "jupyter-view:toggle"
             },
+            { "type": "separator" },
             {
               "label": "Run Cell",
               "command": "jupyter-view:run-cell"
@@ -29,6 +30,19 @@
             {
               "label": "Run All",
               "command": "jupyter-view:run-all"
+            },
+            { "type": "separator" },
+            {
+              "label": "Scroll",
+              "submenu": [
+                { "label": "Scroll Up", "command": "jupyter-view:scroll-up" },
+                { "label": "Scroll Down", "command": "jupyter-view:scroll-down" },
+                { "label": "Scroll Up Precisely", "command": "jupyter-view:scroll-up-precisely" },
+                {
+                  "label": "Scroll Down Precisely",
+                  "command": "jupyter-view:scroll-down-precisely"
+                }
+              ]
             }
           ]
         }
