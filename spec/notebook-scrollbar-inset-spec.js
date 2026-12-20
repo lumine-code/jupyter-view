@@ -94,6 +94,9 @@ describe("notebook horizontal overlay clearance", () => {
         nativeScroll({ ...options, behavior: "instant" }),
       );
       view.scrollToCell(7);
+      await globalThis.waitForFrames(() => container.scrollTo.calls.any(), {
+        description: "the notebook to issue its native cell reveal",
+      });
       const last = view.cellViews.get("row-7").element;
       expect(last.getBoundingClientRect().bottom).toBeLessThanOrEqual(
         controller.horizontal.element.getBoundingClientRect().top + 0.5,
