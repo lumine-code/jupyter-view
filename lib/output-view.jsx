@@ -103,7 +103,11 @@ class OutputView {
 
     return (
       <div className="jupyter-output-container">
-        <div className="jupyter-outputs" style={style}>
+        <div
+          className="jupyter-outputs"
+          style={style}
+          attributes={{ "data-scroll-wheel": maxHeight > 0 ? "" : undefined }}
+        >
           {(outputs || []).map((output, index) => (
             <OutputEntry
               key={index}

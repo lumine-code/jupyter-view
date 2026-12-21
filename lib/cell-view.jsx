@@ -65,7 +65,13 @@ class EditorHost {
       : max > 0
         ? { maxHeight: `${max}px`, overflowY: "auto" }
         : {};
-    return <div className="cell-editor-container" style={style} />;
+    return (
+      <div
+        className="cell-editor-container"
+        style={style}
+        attributes={{ "data-scroll-wheel": !bounded && max > 0 ? "" : undefined }}
+      />
+    );
   }
 
   update(props) {

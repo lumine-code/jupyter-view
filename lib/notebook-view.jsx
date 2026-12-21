@@ -509,6 +509,7 @@ class NotebookView {
       this.pageScroller?.dispose();
       this.pageScroller = lumine.scrollbars.createPageScroller?.(this.element, {
         viewport: container,
+        wheel: true,
         getHeight: () => this.scrollViewportHeight(),
         getScope: () => this._scrollPastEndConfigOptions,
       });
