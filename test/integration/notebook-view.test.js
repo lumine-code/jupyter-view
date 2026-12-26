@@ -245,20 +245,101 @@ describe("notebook view", () => {
     const active = view.getCellView("0");
     const offscreen = view.getCellView("90");
     assert.notEqual(active.editor, null);
+    assert.equal(active.element.hasAttribute("data-scrollbar"), false);
     assert.equal(offscreen.editor, null);
     assert.equal(offscreen.outputView, null);
     assert.equal(offscreen.element.querySelector(".cell-actions"), null);
+    assert.equal(offscreen.element.dataset.scrollbar, "none");
 
     container.scrollTop = offscreen.element.offsetTop;
     await globalThis.conditionPromise(() => Boolean(offscreen.editor));
+    assert.equal(offscreen.element.hasAttribute("data-scrollbar"), false);
     assert.ok(offscreen.outputView.element.textContent.includes("Output 90"));
     assert.equal(offscreen.refs.runButton.getAttribute("aria-label"), "Run Cell");
     view.setActiveCellIndex(99);
     assert.notEqual(view.getCellView("99").editor, null);
+    assert.equal(view.getCellView("99").element.hasAttribute("data-scrollbar"), false);
+    assert.equal(offscreen.element.hasAttribute("data-scrollbar"), false);
     assert.equal(
       view.getCellView("99").refs.deleteButton.getAttribute("aria-label"),
       "Delete Cell",
     );
+  });
+
+  it("finds nested scrollports after revealing a placeholder and remounting the notebook", async () => {
+    lumine.config.set("jupyter-view.input.maxHeight", 80);
+    lumine.config.set("jupyter-view.output.maxHeight", 80);
+    view = mount(
+      Array.from({ length: 100 }, (_, i) =>
+        cell(String(i), {
+          source: "value\n".repeat(32),
+          outputs: [{ output_type: "stream", name: "stdout", text: "result\n".repeat(32) }],
+        }),
+      ),
+    );
+    const port = view.cellsContainer;
+    port.style.cssText = "position:relative;overflow:auto;height:200px;width:400px";
+    globalThis.attachToDOM(view.element);
+    const target = view.getCellView("80");
+    assert.equal(target.element.dataset.scrollbar, "none");
+    port.scrollTop = target.element.offsetTop;
+    await globalThis.waitForFrames(() => Boolean(target.outputView));
+    const input = target.editorContainer;
+    const outputs = target.element.querySelector(".jupyter-outputs");
+    const managed = (element) => element.classList.contains("lumine-scrollport");
+    await globalThis.waitForFrames(() => managed(input) && managed(outputs));
+    for (const element of [input, outputs]) {
+      element.scrollTop = 24;
+      assert.ok(element.scrollTop > 0);
+    }
+
+    view.element.remove();
+    await globalThis.waitForFrames(() => !managed(input) && !managed(outputs));
+    globalThis.attachToDOM(view.element);
+    await globalThis.waitForFrames(() => managed(input) && managed(outputs));
+    assert.equal(view.getCellView("80").editorContainer, input);
+    assert.equal(view.getCellView("30").element.dataset.scrollbar, "none");
+
+    const height = port.scrollHeight;
+    lumine.config.set("jupyter-view.input.maxHeight", 60);
+    await globalThis.waitForFrames(
+      () =>
+        port.scrollHeight < height &&
+        lumine.scrollbars.getGeometry(port).scrollHeight === port.scrollHeight,
+    );
+  });
+
+  it("keeps rendered Markdown scrollable while its cell is still deferred", async () => {
+    const cells = Array.from({ length: 100 }, (_, i) =>
+      cell(String(i), { source: "x\n".repeat(12) }),
+    );
+    view = mount(cells);
+    view.cellsContainer.style.cssText = "position:relative;overflow:auto;height:200px;width:400px";
+    globalThis.attachToDOM(view.element);
+    const target = view.getCellView("95");
+    assert.equal(target.element.dataset.scrollbar, "none");
+    cells[95].outputIncomplete = "Partial result";
+    await view.updateCells(["95"], { sync: true });
+    assert.ok(target.element.querySelector(".text-warning"));
+    assert.equal(target.element.hasAttribute("data-scrollbar"), false);
+    delete cells[95].outputIncomplete;
+    cells[95].type = "markdown";
+    cells[95].source = "    " + "code".repeat(80);
+    await view.updateCells(["95"], { sync: true });
+    assert.equal(target.contentDeferred, true);
+    assert.equal(target.element.hasAttribute("data-scrollbar"), false);
+    const pre = target.element.querySelector(".markdown-rendered pre");
+    pre.style.cssText = "overflow-x:auto;width:80px;white-space:pre";
+    pre.querySelector("code").style.cssText = "display:block;min-width:500px";
+    await globalThis.waitForFrames(() => pre.classList.contains("lumine-scrollport"));
+    pre.scrollLeft = 24;
+    assert.ok(pre.scrollLeft > 0);
+    cells[95].type = "code";
+    await view.updateCells(["95"], { sync: true });
+    assert.equal(target.element.dataset.scrollbar, "none");
+    await globalThis.waitForFrames(() => !pre.classList.contains("lumine-scrollport"));
+    view.setActiveCellIndex(95);
+    assert.equal(target.element.hasAttribute("data-scrollbar"), false);
   });
 
   it("observes height limits once and updates the placeholders before revealing a cell", async (t) => {
@@ -320,11 +401,13 @@ describe("notebook view", () => {
       const owner = extra.getDocument();
       const target = view.getCellView("91");
       assert.equal(target.contentDeferred, true);
+      assert.equal(target.element.dataset.scrollbar, "none");
       view.cellsContainer.scrollTop = target.element.offsetTop;
       target.element
         .querySelector(".cell-gutter")
         .dispatchEvent(new owner.defaultView.MouseEvent("mouseover", { bubbles: true }));
       const clear = target.refs.clearButton;
+      assert.equal(target.element.hasAttribute("data-scrollbar"), false);
       assert.equal(clear.ownerDocument, owner);
       clear
         .querySelector("path")

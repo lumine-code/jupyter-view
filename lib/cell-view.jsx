@@ -313,6 +313,12 @@ class CellView {
 
   render() {
     const cell = this.props.cell;
+    const attributes = { "data-cell-id": cell.id };
+    // Only height placeholders can skip scrollbar discovery. Rendered
+    // Markdown can already scroll. Omitting the attribute on materialization
+    // makes the manager scan the new editor and output subtree.
+    if (this.contentDeferred && this.showsEditor && !cell.outputIncomplete)
+      attributes["data-scrollbar"] = "none";
     const outputs = this.contentDeferred ? [] : this.displayableOutputs();
     const outputMaxHeight = lumine.config.get("jupyter-view.output.maxHeight");
     const deferredOutputCount =
@@ -321,11 +327,7 @@ class CellView {
         : 0;
 
     return (
-      <div
-        className={this.getCellClasses()}
-        attributes={{ "data-cell-id": this.props.cell.id }}
-        onClick={this.handleClick}
-      >
+      <div className={this.getCellClasses()} attributes={attributes} onClick={this.handleClick}>
         {this.renderGutter()}
         <div className="cell-content">
           {this.renderInput()}
