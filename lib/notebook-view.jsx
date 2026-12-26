@@ -90,7 +90,6 @@ class NotebookView {
     this._mouseButtonDown = false; // Track mouse button state for selection
     this._observedContainer = null;
     this._scrollEndInset = 0;
-    this._scrollClientHeight = null;
     this._dragContainer = null;
     this._dragWindow = null;
     this.scrollCallbacks = new Set();
@@ -124,13 +123,6 @@ class NotebookView {
       this._scrollPastEndConfigOptions,
       () => this.applyScrollPastEnd(),
     );
-
-    // Watch for container resize to update scroll past end padding
-    this._resizeObserver = new ResizeObserver(() => {
-      if (lumine.config.get("editor.scrollPastEnd", this._scrollPastEndConfigOptions)) {
-        this.applyScrollPastEnd();
-      }
-    });
 
     // Track mouse button state to avoid mode switch during text selection
     // Also activate pane immediately on mousedown for responsive feel
@@ -172,10 +164,6 @@ class NotebookView {
     this._inputDocument = document;
     document.addEventListener("mouseup", this._handleGlobalMouseUp);
     this.setupCellDragAndDrop();
-    this._resizeObserver.disconnect();
-    this._resizeObserver = new document.defaultView.ResizeObserver(() => this.applyScrollPastEnd());
-    if (this.cellsContainer)
-      this._resizeObserver.observe(this.cellsContainer, { box: "border-box" });
     this.observeCellViewport();
   }
 
@@ -422,6 +410,19 @@ class NotebookView {
               {...this.cellProps(cell, index, cellsArray, notebookLanguage)}
             />
           ))}
+          {/* Percentages follow the live viewport during layout, before a
+              resize or a returning tab can clamp the previous scroll offset.
+              Account for the top padding and the last visible overlay rail.
+              The bottom padding already lies outside the percentage box. */}
+          <div
+            ref="scrollTail"
+            aria-hidden="true"
+            style={{
+              pointerEvents: "none",
+              height:
+                "max(0px, 100% - 50px + var(--jupyter-cell-inset, 0px) + var(--jupyter-horizontal-rail, 0px))",
+            }}
+          />
         </div>
       </div>
     );
@@ -520,10 +521,8 @@ class NotebookView {
 
     const container = this.cellsContainer;
     if (container && this._observedContainer !== container) {
-      if (this._observedContainer) this._resizeObserver?.unobserve?.(this._observedContainer);
       this._scrollGeometrySubscription?.dispose();
       this._scrollEndInset = 0;
-      this._scrollClientHeight = null;
       this._observedContainer = container;
       this.pageScroller?.dispose();
       this.pageScroller = lumine.scrollbars.createPageScroller?.(this.element, {
@@ -533,16 +532,15 @@ class NotebookView {
         getScope: () => this._scrollPastEndConfigOptions,
       });
       this._scrollGeometrySubscription = lumine.scrollbars.observe(container, (geometry) => {
-        const heightChanged =
-          this._scrollClientHeight != null && this._scrollClientHeight !== geometry.viewportHeight;
-        this._scrollClientHeight = geometry.viewportHeight;
         this._scrollEndInset = geometry.scrollEndInset || 0;
-        // Native gutters can change clientHeight without changing the border
-        // box. A managed overlay padding probe leaves this height unchanged.
-        if (heightChanged) this.applyScrollPastEnd();
+        if (geometry.viewportHeight > 0) {
+          const style = this.refs.scrollTail.style;
+          const inset = this._scrollEndInset + "px";
+          if (style.getPropertyValue("--jupyter-horizontal-rail") !== inset)
+            style.setProperty("--jupyter-horizontal-rail", inset);
+        }
       });
       this.applyScrollPastEnd();
-      if (this._resizeObserver) this._resizeObserver.observe(container, { box: "border-box" });
       this.observeCellViewport();
       this.setupCellDragAndDrop();
     }
@@ -870,34 +868,12 @@ class NotebookView {
     this._autoScrollSpeed = 0;
   }
 
-  /**
-   * Apply scroll past end padding based on Lumine's editor.scrollPastEnd setting
-   */
   applyScrollPastEnd() {
-    if (!this.cellsContainer) return;
-
-    const scrollPastEnd = lumine.config.get(
+    if (!this.refs.scrollTail) return;
+    this.refs.scrollTail.hidden = !lumine.config.get(
       "editor.scrollPastEnd",
       this._scrollPastEndConfigOptions,
     );
-    if (!scrollPastEnd) {
-      if (this._paddingFrame) this.cancelFrame(this._paddingFrame);
-      this._paddingFrame = null;
-      this.cellsContainer.style.paddingBottom = "";
-      return;
-    }
-
-    // Both the border box and the scrollbar geometry can report one resize.
-    // Keep the last padding while hidden: clearing it clamps scrollTop before
-    // the tab's first visible frame can measure the restored viewport.
-    this._paddingFrame ??= this.requestFrame(() => {
-      this._paddingFrame = null;
-      const container = this.cellsContainer;
-      const height = container?.clientHeight;
-      if (!height) return;
-      const padding = `${Math.max(0, height - 50)}px`;
-      if (container.style.paddingBottom !== padding) container.style.paddingBottom = padding;
-    });
   }
 
   scrollPastEndConfigOptions() {
@@ -1448,12 +1424,6 @@ class NotebookView {
     if (this._scrollPastEndDisposable) {
       this._scrollPastEndDisposable.dispose();
       this._scrollPastEndDisposable = null;
-    }
-
-    // Disconnect resize observer
-    if (this._resizeObserver) {
-      this._resizeObserver.disconnect();
-      this._resizeObserver = null;
     }
 
     this._observedContainer = null;

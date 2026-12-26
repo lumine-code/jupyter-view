@@ -36,6 +36,18 @@ describe("notebook horizontal overlay clearance", () => {
     await settle((geometry) => geometry.layout === layout);
   }
 
+  // Check the physical space after the last row, including any rail.
+  // An authored spacer and native padding must never reserve it twice.
+  function endSpace() {
+    const last = view.getCellView("row-7").element;
+    const bottom =
+      last.getBoundingClientRect().bottom -
+      container.getBoundingClientRect().top +
+      container.scrollTop -
+      container.clientTop;
+    return container.scrollHeight - bottom;
+  }
+
   async function settle(condition = () => true) {
     let stableFrames = 0;
     await globalThis.waitForFrames(
@@ -121,19 +133,16 @@ describe("notebook horizontal overlay clearance", () => {
     for (const cell of view.cellViews.values()) cell.element.style.width = "900px";
     await settle((geometry) => geometry.scrollEndInset === geometry.horizontalSize);
     assert.equal(apply.mock.callCount(), 0);
-    assert.equal(
-      parseFloat(getComputedStyle(container).paddingBottom),
-      container.clientHeight - 50 + view._scrollEndInset,
-    );
+    assert.equal(endSpace(), container.clientHeight - 50 + view._scrollEndInset);
   });
 
-  it("keeps the bottom position across a hidden tab and merges pending padding measurements", async (t) => {
+  it("keeps the bottom position across a hidden tab without scheduling padding measurements", async (t) => {
     await mount({ scrollPastEnd: true, layout: "gutter" });
     container.scrollTop = container.scrollHeight;
     await settle();
     const top = container.scrollTop;
     const height = container.scrollHeight;
-    const padding = container.style.paddingBottom;
+    const space = endSpace();
     assert.ok(top > 0);
     const scroll = t.mock.fn();
     const subscription = view.onDidScroll(scroll);
@@ -142,17 +151,17 @@ describe("notebook horizontal overlay clearance", () => {
       const request = t.mock.method(view, "requestFrame");
       view.applyScrollPastEnd();
       view.applyScrollPastEnd();
-      assert.equal(request.mock.callCount(), 1);
+      assert.equal(request.mock.callCount(), 0);
       await globalThis.waitForFrames(
         () => container.clientHeight === 0 && view._frames.pending.size === 0,
         {
           description: "the hidden notebook frame",
         },
       );
-      assert.equal(container.style.paddingBottom, padding);
       view.element.style.display = "";
       assert.equal(container.scrollHeight, height);
       assert.equal(container.scrollTop, top);
+      assert.equal(endSpace(), space);
       await settle();
       assert.equal(container.scrollTop, top);
       assert.equal(scroll.mock.callCount(), 0);
@@ -161,32 +170,48 @@ describe("notebook horizontal overlay clearance", () => {
     }
   });
 
-  it("does not restore disabled scroll-past-end padding from a scheduled frame", async () => {
+  it("removes the extra space without changing the authored padding when disabled", async () => {
     await mount({ scrollPastEnd: true, layout: "gutter" });
     view.applyScrollPastEnd();
     lumine.config.set("editor.scrollPastEnd", false);
     await settle();
-    assert.equal(container.style.paddingBottom, "");
+    assert.equal(container.style.paddingBottom, "0px");
+    assert.equal(endSpace(), 0);
   });
+
+  for (const layout of ["gutter", "overlay"]) {
+    it(`preserves the end position on the first layout after the hidden pane grows with ${layout} scrollbars`, async (t) => {
+      await mount({ scrollPastEnd: true, layout });
+      container.scrollTop = container.scrollHeight;
+      await settle();
+      const top = container.scrollTop;
+      const height = container.scrollHeight;
+      const scrolled = t.mock.fn();
+      const subscription = view.onDidScroll(scrolled);
+      t.after(() => subscription.dispose());
+      view.element.style.display = "none";
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+      view.element.style.height = "320px";
+      container.style.height = "260px";
+      view.element.style.display = "";
+      assert.equal(container.scrollHeight, height + 80);
+      assert.equal(container.scrollTop, top);
+      await settle();
+      assert.equal(container.scrollTop, top);
+      assert.equal(scrolled.mock.callCount(), 0);
+      assert.equal(endSpace(), container.clientHeight - 50 + view._scrollEndInset);
+    });
+  }
 
   it("updates scroll-past-end for a native gutter's changing client height without double reserve", async () => {
     await mount({ scrollPastEnd: true, layout: "gutter" });
-    assert.equal(
-      parseFloat(getComputedStyle(container).paddingBottom),
-      container.clientHeight - 50,
-    );
+    assert.equal(endSpace(), container.clientHeight - 50);
     for (const cell of view.cellViews.values()) cell.element.style.width = "200px";
     await settle((geometry) => !geometry.canScrollHorizontally);
-    assert.equal(
-      parseFloat(getComputedStyle(container).paddingBottom),
-      container.clientHeight - 50,
-    );
+    assert.equal(endSpace(), container.clientHeight - 50);
     for (const cell of view.cellViews.values()) cell.element.style.width = "900px";
     await settle((geometry) => geometry.canScrollHorizontally);
     assert.equal(view._scrollEndInset, 0);
-    assert.equal(
-      parseFloat(getComputedStyle(container).paddingBottom),
-      container.clientHeight - 50,
-    );
+    assert.equal(endSpace(), container.clientHeight - 50);
   });
 });

@@ -180,9 +180,10 @@
 
   /* Cells container */
   .jupyter-notebook-cells {
+    --jupyter-cell-inset: calc(var(--ui-spacing) / 2);
     flex: 1;
     overflow-y: auto;
-    padding: calc(var(--ui-spacing) / 2);
+    padding: var(--jupyter-cell-inset);
   }
 
   /* Mode-specific styles */
