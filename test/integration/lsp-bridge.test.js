@@ -429,21 +429,16 @@ describe("the notebook lint service consumption", () => {
     const backingEditor = { isDestroyed: () => false };
     const pending = Promise.withResolvers();
     const older = {
-      lintEditor: t.mock.fn(
-        (
-          (value) => () =>
-            value
-        )(pending.promise),
-      ),
+      lintEditor: t.mock.fn(globalThis.mockResult.value(pending.promise)),
     };
     const replacement = { lintEditor: t.mock.fn(async () => {}) };
     const currentEditors = t.mock.method(
       owner,
       "getNotebookEditors",
-      (
-        (value) => () =>
-          value
-      )([{ getFileTextEditor: () => null }, { getFileTextEditor: () => backingEditor }]),
+      globalThis.mockResult.value([
+        { getFileTextEditor: () => null },
+        { getFileTextEditor: () => backingEditor },
+      ]),
     );
     const oldLease = owner.consumeLinterLint(older);
     const linting = owner.requestNotebookLint(document);
@@ -533,14 +528,7 @@ describe("the ide service consumption", () => {
       revealCell: t.mock.fn(),
       document: { cells: [{ id: "a" }, { id: "b" }] },
     };
-    t.mock.method(
-      main,
-      "openNotebook",
-      (
-        (value) => () =>
-          value
-      )(Promise.resolve(item)),
-    );
+    t.mock.method(main, "openNotebook", globalThis.mockResult.value(Promise.resolve(item)));
 
     await main.openCell(
       { notebookPath: "C:\\proj\\nb.ipynb", cellId: "b" },

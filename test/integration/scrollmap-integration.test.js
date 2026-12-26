@@ -49,12 +49,7 @@ describe("notebook scrollmap document geometry", () => {
       scrollHeight: { get: () => scrollHeight },
       clientHeight: { value: 200 },
     });
-    container.getBoundingClientRect = t.mock.fn(
-      (
-        (value) => () =>
-          value
-      )({ top: 100 }),
-    );
+    container.getBoundingClientRect = t.mock.fn(globalThis.mockResult.value({ top: 100 }));
     const cell = document.createElement("div");
     cell.innerHTML = '<div class="markdown-rendered"><h1>A</h1><h2>B</h2></div>';
     const headings = cell.querySelectorAll("h1,h2");
@@ -86,10 +81,7 @@ describe("notebook scrollmap document geometry", () => {
     t.mock.method(
       lumine.scrollbars,
       "getGeometry",
-      (
-        (value) => () =>
-          value
-      )({
+      globalThis.mockResult.value({
         scrollHeight: 400,
         viewportHeight: 200,
       }),

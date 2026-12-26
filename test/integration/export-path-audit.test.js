@@ -95,10 +95,7 @@ describe("notebook export destinations", () => {
     t.mock.method(
       lumine.window,
       "showSaveDialog",
-      (
-        (value) => () =>
-          Promise.resolve(value)
-      )({ filePath: output }),
+      globalThis.mockResult.resolve({ filePath: output }),
     );
     await editor.exportToHtml();
     const exported = new DOMParser().parseFromString(fs.readFileSync(output, "utf8"), "text/html");

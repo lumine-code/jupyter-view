@@ -15,12 +15,7 @@ describe("notebook traceback provenance", () => {
     };
     editor = {
       document: document_,
-      revealCellById: t.mock.fn(
-        (
-          (value) => () =>
-            value
-        )(Promise.resolve()),
-      ),
+      revealCellById: t.mock.fn(globalThis.mockResult.value(Promise.resolve())),
     };
     kernel = {};
   });

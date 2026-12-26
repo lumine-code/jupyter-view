@@ -106,10 +106,7 @@ describe("notebook cell drag and drop", () => {
     t.mock.method(
       target,
       "getBoundingClientRect",
-      (
-        (value) => () =>
-          value
-      )({
+      globalThis.mockResult.value({
         left: 0,
         top: 0,
         right: 100,
@@ -140,10 +137,7 @@ describe("notebook cell drag and drop", () => {
     t.mock.method(
       target,
       "getBoundingClientRect",
-      (
-        (value) => () =>
-          value
-      )({
+      globalThis.mockResult.value({
         left: 0,
         top: 0,
         right: 100,
@@ -167,10 +161,7 @@ describe("notebook cell drag and drop", () => {
     t.mock.method(
       cellA,
       "getBoundingClientRect",
-      (
-        (value) => () =>
-          value
-      )({
+      globalThis.mockResult.value({
         left: 0,
         top: 0,
         right: 100,
@@ -182,10 +173,7 @@ describe("notebook cell drag and drop", () => {
     t.mock.method(
       cellB,
       "getBoundingClientRect",
-      (
-        (value) => () =>
-          value
-      )({
+      globalThis.mockResult.value({
         left: 0,
         top: 110,
         right: 100,
@@ -207,10 +195,7 @@ describe("notebook cell drag and drop", () => {
     t.mock.method(
       document,
       "elementFromPoint",
-      (
-        (value) => () =>
-          value
-      )(notebook.editor.view.cellsContainer),
+      globalThis.mockResult.value(notebook.editor.view.cellsContainer),
     );
     dataTransfer.dropEffect = "none";
     dragEvent("dragleave", cellA, dataTransfer, {
@@ -247,10 +232,7 @@ describe("notebook cell drag and drop", () => {
     t.mock.method(
       cellA,
       "getBoundingClientRect",
-      (
-        (value) => () =>
-          value
-      )({
+      globalThis.mockResult.value({
         left: 0,
         top: 0,
         right: 100,
@@ -262,10 +244,7 @@ describe("notebook cell drag and drop", () => {
     t.mock.method(
       cellB,
       "getBoundingClientRect",
-      (
-        (value) => () =>
-          value
-      )({
+      globalThis.mockResult.value({
         left: 0,
         top: 110,
         right: 100,
@@ -294,10 +273,7 @@ describe("notebook cell drag and drop", () => {
     t.mock.method(
       cellA,
       "getBoundingClientRect",
-      (
-        (value) => () =>
-          value
-      )({
+      globalThis.mockResult.value({
         left: 0,
         top: 0,
         right: 100,
@@ -317,10 +293,7 @@ describe("notebook cell drag and drop", () => {
     t.mock.method(
       gapA,
       "getBoundingClientRect",
-      (
-        (value) => () =>
-          value
-      )({
+      globalThis.mockResult.value({
         left: 0,
         top: 0,
         right: 100,
@@ -332,10 +305,7 @@ describe("notebook cell drag and drop", () => {
     t.mock.method(
       gapB,
       "getBoundingClientRect",
-      (
-        (value) => () =>
-          value
-      )({
+      globalThis.mockResult.value({
         left: 0,
         top: 110,
         right: 100,
@@ -465,10 +435,7 @@ describe("notebook cell drag and drop", () => {
     t.mock.method(
       targetCell,
       "getBoundingClientRect",
-      (
-        (value) => () =>
-          value
-      )({
+      globalThis.mockResult.value({
         left: 0,
         top: 0,
         right: 100,
@@ -499,10 +466,7 @@ describe("notebook cell drag and drop", () => {
     t.mock.method(
       target,
       "getBoundingClientRect",
-      (
-        (value) => () =>
-          value
-      )({
+      globalThis.mockResult.value({
         left: 0,
         top: 0,
         right: 100,
@@ -529,10 +493,7 @@ describe("notebook cell drag and drop", () => {
     t.mock.method(
       target,
       "getBoundingClientRect",
-      (
-        (value) => () =>
-          value
-      )({
+      globalThis.mockResult.value({
         left: 0,
         top: 0,
         right: 100,
@@ -575,10 +536,7 @@ describe("notebook cell drag and drop", () => {
     t.mock.method(
       cellB,
       "getBoundingClientRect",
-      (
-        (value) => () =>
-          value
-      )({
+      globalThis.mockResult.value({
         left: 0,
         top: 0,
         right: 100,
@@ -613,10 +571,7 @@ describe("notebook cell drag and drop", () => {
     t.mock.method(
       cellB,
       "getBoundingClientRect",
-      (
-        (value) => () =>
-          value
-      )({
+      globalThis.mockResult.value({
         left: 0,
         top: 0,
         right: 100,

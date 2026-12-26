@@ -270,10 +270,7 @@ describe("notebook persistence and ownership", () => {
     t.mock.method(
       NotebookDocument.prototype,
       "_readFile",
-      (
-        (value) => () =>
-          value
-      )(
+      globalThis.mockResult.value(
         new Promise((_resolve, rejectRead) => {
           reject = rejectRead;
         }),

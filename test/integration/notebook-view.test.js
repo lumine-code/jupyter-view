@@ -80,14 +80,7 @@ describe("notebook view", () => {
       t.mock.method(extra.getDOMWindow(), "cancelAnimationFrame", () => {});
       const before = container.scrollTop;
       const owner = extra.getDOMWindow();
-      t.mock.method(
-        owner,
-        "matchMedia",
-        (
-          (value) => () =>
-            value
-        )({ matches: false }),
-      );
+      t.mock.method(owner, "matchMedia", globalThis.mockResult.value({ matches: false }));
       view.pageScroller.scroll(null, 1);
       assert.equal(frames.length, 1);
       frames.shift()(owner.performance.now() + 16);

@@ -55,10 +55,7 @@ describe("notebook exports with pending native input", () => {
     t.mock.method(
       lumine.window,
       "showSaveDialog",
-      (
-        (value) => () =>
-          Promise.resolve(value)
-      )({ filePath: destination }),
+      globalThis.mockResult.resolve({ filePath: destination }),
     );
     t.mock.method(notebook, method);
     lumine.commands.dispatch(notebook.getElement(), `jupyter-view:export-to-${kind}`);

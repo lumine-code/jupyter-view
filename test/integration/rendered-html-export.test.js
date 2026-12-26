@@ -38,10 +38,7 @@ describe("notebook rendered HTML export", () => {
     t.mock.method(
       lumine.window,
       "showSaveDialog",
-      (
-        (value) => () =>
-          Promise.resolve(value)
-      )({ filePath: destination }),
+      globalThis.mockResult.resolve({ filePath: destination }),
     );
     await editor.exportToHtml();
     return new DOMParser().parseFromString(fs.readFileSync(destination, "utf8"), "text/html");
@@ -137,10 +134,7 @@ describe("notebook rendered HTML export", () => {
     const primaryDialog = t.mock.method(
       lumine.window,
       "showSaveDialog",
-      (
-        (value) => () =>
-          Promise.resolve(value)
-      )({ canceled: true }),
+      globalThis.mockResult.resolve({ canceled: true }),
     );
     const started = Promise.withResolvers();
     const selected = Promise.withResolvers();
@@ -195,10 +189,7 @@ describe("notebook rendered HTML export", () => {
     t.mock.method(
       lumine.window,
       "showSaveDialog",
-      (
-        (value) => () =>
-          Promise.resolve(value)
-      )({ filePath: destination }),
+      globalThis.mockResult.resolve({ filePath: destination }),
     );
     const failed = t.mock.method(lumine.notifications, "addError", () => {});
     const saved = t.mock.method(lumine.notifications, "addSuccess", () => {});
@@ -218,10 +209,7 @@ describe("notebook rendered HTML export", () => {
     t.mock.method(
       lumine.window,
       "showSaveDialog",
-      (
-        (value) => () =>
-          Promise.resolve(value)
-      )({ canceled: true }),
+      globalThis.mockResult.resolve({ canceled: true }),
     );
     await editor.exportToHtml();
     assert.deepEqual(fs.readdirSync(directory), []);

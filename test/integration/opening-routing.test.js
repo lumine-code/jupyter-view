@@ -64,26 +64,12 @@ describe("jupyter-view workspace opening", () => {
     t.mock.method(
       main,
       "getDocumentRegistry",
-      (
-        (value) => () =>
-          value
-      )({
-        buildEditor: t.mock.fn(
-          ((value) => () => {
-            return Promise.resolve(value);
-          })(editor),
-        ),
+      globalThis.mockResult.value({
+        buildEditor: t.mock.fn(() => Promise.resolve(editor)),
       }),
     );
     t.mock.method(main, "trackNotebookEditor", () => {});
-    const open = t.mock.method(
-      lumine.workspace,
-      "open",
-      (
-        (value) => () =>
-          Promise.resolve(value)
-      )(editor),
-    );
+    const open = t.mock.method(lumine.workspace, "open", () => Promise.resolve(editor));
 
     assert.equal(await main.newNotebook(), editor);
     globalThis.assertCalledWith(open, editor);

@@ -236,10 +236,7 @@ describe("snapshot notebook search", () => {
     t.mock.method(
       session,
       "withSignal",
-      (
-        (value) => () =>
-          value
-      )({ findNear: () => result.promise }),
+      globalThis.mockResult.value({ findNear: () => result.promise }),
     );
     t.mock.method(notebook, "setActiveCell", () => {});
     const pending = adapter.selectNext();

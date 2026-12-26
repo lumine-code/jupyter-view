@@ -158,10 +158,7 @@ describe("notebook change tracking", () => {
     t.mock.method(
       document,
       "_readFileWithRetries",
-      (
-        (value) => () =>
-          value
-      )(
+      globalThis.mockResult.value(
         new Promise((resolve) => {
           finishRead = () => resolve(revision);
         }),
@@ -318,10 +315,7 @@ describe("notebook change tracking", () => {
     const registry = new NotebookDocumentRegistry();
     const document = await registry.createUntitledDocument();
     const serialize = t.mock.fn(
-      (
-        (value) => () =>
-          value
-      )({
+      globalThis.mockResult.value({
         bufferState: { text: "{}" },
       }),
     );

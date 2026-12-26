@@ -74,10 +74,7 @@ describe("notebook metadata", () => {
     t.mock.method(
       editor.sourceEditor,
       "getMetadata",
-      (
-        (value) => () =>
-          value
-      )(new Promise((resolve) => (release = resolve))),
+      globalThis.mockResult.value(new Promise((resolve) => (release = resolve))),
     );
     const reading = editor.getMetadata();
     editor.destroy();
@@ -90,14 +87,7 @@ describe("notebook metadata", () => {
 
   it("releases a cancelled metadata reader while another reader awaits the same source", async (t) => {
     const source = Promise.withResolvers();
-    t.mock.method(
-      editor.sourceEditor,
-      "getMetadata",
-      (
-        (value) => () =>
-          value
-      )(source.promise),
-    );
+    t.mock.method(editor.sourceEditor, "getMetadata", globalThis.mockResult.value(source.promise));
     const controller = new AbortController();
     const first = editor.getMetadata({ signal: controller.signal });
     const second = editor.getMetadata();

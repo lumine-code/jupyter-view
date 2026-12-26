@@ -27,18 +27,8 @@ describe("Notebook registration helper ownership", () => {
     assert.equal(createLinter.mock.callCount(), 1);
     assert.equal(createWatch.mock.callCount(), 1);
     const editor = { onDidDestroy: () => new Disposable() };
-    const register = t.mock.fn(
-      (
-        (value) => () =>
-          value
-      )(new Disposable()),
-    );
-    const watch = t.mock.fn(
-      (
-        (value) => () =>
-          value
-      )(new Disposable()),
-    );
+    const register = t.mock.fn(globalThis.mockResult.value(new Disposable()));
+    const watch = t.mock.fn(globalThis.mockResult.value(new Disposable()));
     const linterEdge = pack.mainModule.consumeLinterEditors(register);
     const watchEdge = pack.mainModule.consumeAutocompleteWatchEditor(watch);
     const added = linter.addLinterEditor(editor, { lint: false });

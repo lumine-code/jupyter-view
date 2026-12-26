@@ -53,22 +53,8 @@ describe("jupyter-view Launcher provider", () => {
   it("shares notebook creation with the package command", async (t) => {
     const editor = await provider.create();
     items.push(editor);
-    const create = t.mock.method(
-      main,
-      "createNotebook",
-      (
-        (value) => () =>
-          Promise.resolve(value)
-      )(editor),
-    );
-    const open = t.mock.method(
-      lumine.workspace,
-      "open",
-      (
-        (value) => () =>
-          Promise.resolve(value)
-      )(editor),
-    );
+    const create = t.mock.method(main, "createNotebook", () => Promise.resolve(editor));
+    const open = t.mock.method(lumine.workspace, "open", () => Promise.resolve(editor));
 
     assert.equal(await main.newNotebook(), editor);
     assert.deepEqual(globalThis.callArgs(create), [[]]);

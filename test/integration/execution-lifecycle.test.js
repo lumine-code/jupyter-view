@@ -26,14 +26,7 @@ describe("notebook execution requests and provider lifecycle", () => {
     notebook = await build();
     active = await build();
     notebook.document.updateCellSource(0, "original()");
-    t.mock.method(
-      main,
-      "getActiveNotebook",
-      (
-        (value) => () =>
-          value
-      )(active),
-    );
+    t.mock.method(main, "getActiveNotebook", globalThis.mockResult.value(active));
   });
 
   afterEach(() => {
@@ -44,10 +37,7 @@ describe("notebook execution requests and provider lifecycle", () => {
 
   const runtime = (t) => ({
     execute: t.mock.fn(
-      (
-        (value) => () =>
-          Promise.resolve(value)
-      )({ accepted: true, done: Promise.resolve({ status: "ok" }) }),
+      globalThis.mockResult.resolve({ accepted: true, done: Promise.resolve({ status: "ok" }) }),
     ),
   });
   const publish = (name, service) => {
@@ -122,10 +112,7 @@ describe("notebook execution requests and provider lifecycle", () => {
     const receipt = { accepted: true, done: Promise.resolve({ status: "ok" }) };
     let finish;
     execution.execute.mock.mockImplementation(
-      (
-        (value) => () =>
-          value
-      )(new Promise((resolve) => (finish = resolve))),
+      globalThis.mockResult.value(new Promise((resolve) => (finish = resolve))),
     );
     publish("jupyter.execution", execution);
 
@@ -221,12 +208,7 @@ describe("notebook execution requests and provider lifecycle", () => {
     const previousEdge = publish("jupyter.execution", previous);
     const newer = runtime(t);
     const result = Promise.withResolvers();
-    newer.execute.mock.mockImplementation(
-      (
-        (value) => () =>
-          value
-      )(result.promise),
-    );
+    newer.execute.mock.mockImplementation(globalThis.mockResult.value(result.promise));
     const newerEdge = publish("jupyter.execution", newer);
     const pending = main.executeNotebook("active", false, event());
 

@@ -32,12 +32,7 @@ describe("executed notebook definition provenance", () => {
     };
     editor = {
       document: document_,
-      revealCellById: t.mock.fn(
-        (
-          (value) => () =>
-            value
-        )(Promise.resolve()),
-      ),
+      revealCellById: t.mock.fn(globalThis.mockResult.value(Promise.resolve())),
     };
     kernel = {
       generation: 1,
@@ -81,12 +76,7 @@ describe("executed notebook definition provenance", () => {
     editor._destroyed = true;
     const split = {
       document: document_,
-      revealCellById: t.mock.fn(
-        (
-          (value) => () =>
-            value
-        )(Promise.resolve()),
-      ),
+      revealCellById: t.mock.fn(globalThis.mockResult.value(Promise.resolve())),
     };
     await navigation.resolveSourceFrame(split, kernel, frame()).open();
     assert.equal(split.revealCellById.mock.calls.at(-1).arguments[0], "definition");

@@ -119,14 +119,7 @@ describe("jupyter-view notebook resolution", () => {
     active = await buildNotebook();
     workspaceElement.appendChild(dispatched._containerElement);
     // Stands in for the notebook being anywhere the center pane is not.
-    t.mock.method(
-      main,
-      "getActiveNotebook",
-      (
-        (value) => () =>
-          value
-      )(active),
-    );
+    t.mock.method(main, "getActiveNotebook", globalThis.mockResult.value(active));
   });
 
   afterEach(() => {

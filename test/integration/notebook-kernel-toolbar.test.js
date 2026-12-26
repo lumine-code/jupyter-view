@@ -54,12 +54,7 @@ describe("notebook kernel toolbar", () => {
         cached = true;
         return bound;
       }),
-      getActiveKernel: t.mock.fn(
-        (
-          (value) => () =>
-            value
-        )(session("other", 0)),
-      ),
+      getActiveKernel: t.mock.fn(globalThis.mockResult.value(session("other", 0))),
       signalKernelForItem: t.mock.fn(async () => true),
     };
   }
