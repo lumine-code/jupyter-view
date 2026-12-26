@@ -127,6 +127,48 @@ describe("notebook horizontal overlay clearance", () => {
     );
   });
 
+  it("keeps the bottom position across a hidden tab and merges pending padding measurements", async (t) => {
+    await mount({ scrollPastEnd: true, layout: "gutter" });
+    container.scrollTop = container.scrollHeight;
+    await settle();
+    const top = container.scrollTop;
+    const height = container.scrollHeight;
+    const padding = container.style.paddingBottom;
+    assert.ok(top > 0);
+    const scroll = t.mock.fn();
+    const subscription = view.onDidScroll(scroll);
+    try {
+      view.element.style.display = "none";
+      const request = t.mock.method(view, "requestFrame");
+      view.applyScrollPastEnd();
+      view.applyScrollPastEnd();
+      assert.equal(request.mock.callCount(), 1);
+      await globalThis.waitForFrames(
+        () => container.clientHeight === 0 && view._frames.pending.size === 0,
+        {
+          description: "the hidden notebook frame",
+        },
+      );
+      assert.equal(container.style.paddingBottom, padding);
+      view.element.style.display = "";
+      assert.equal(container.scrollHeight, height);
+      assert.equal(container.scrollTop, top);
+      await settle();
+      assert.equal(container.scrollTop, top);
+      assert.equal(scroll.mock.callCount(), 0);
+    } finally {
+      subscription.dispose();
+    }
+  });
+
+  it("does not restore disabled scroll-past-end padding from a scheduled frame", async () => {
+    await mount({ scrollPastEnd: true, layout: "gutter" });
+    view.applyScrollPastEnd();
+    lumine.config.set("editor.scrollPastEnd", false);
+    await settle();
+    assert.equal(container.style.paddingBottom, "");
+  });
+
   it("updates scroll-past-end for a native gutter's changing client height without double reserve", async () => {
     await mount({ scrollPastEnd: true, layout: "gutter" });
     assert.equal(

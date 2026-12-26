@@ -102,6 +102,13 @@ class NotebookView {
 
     etch.initialize(this);
     this._kernelSubscription = notebookKernel.onDidChange(this.refreshKernelActions);
+    this._heightSubscription = CellView.observeHeightChanges(() => {
+      if (this.destroyed) return;
+      for (const cell of this.props.cells || []) {
+        const view = this.getCellView(cell.id);
+        if (view) etch.update(view);
+      }
+    });
     this._frames = new PresentationFrames(this.element);
     this._frameParticipant = lumine.views.addWindowParticipant(this.element, this);
 
@@ -400,7 +407,12 @@ class NotebookView {
     return (
       <div className={`jupyter-notebook ${mode}`} tabIndex={-1}>
         {this.renderToolbar()}
-        <div className="jupyter-notebook-cells" ref="cellsContainer" onScroll={this.handleScroll}>
+        <div
+          className="jupyter-notebook-cells"
+          ref="cellsContainer"
+          onScroll={this.handleScroll}
+          onMouseOver={this.handleCellHover}
+        >
           {/* Keyed by cell id, so reordering moves each cell's element — and
               with it the TextEditor inside — instead of rebuilding them. */}
           {cellsArray.map((cell, index) => (
@@ -467,6 +479,13 @@ class NotebookView {
   stopDeferringCell(cellView) {
     if (this.deferredCells.delete(cellView.element)) this.cellViewport?.unobserve(cellView.element);
   }
+
+  // A scrollbar jump can put the pointer over a new cell before the viewport
+  // observer runs. Make the hover actions available during that same event.
+  handleCellHover = (event) => {
+    if (!this.deferredCells.size) return;
+    this.deferredCells.get(event.target.closest?.(".jupyter-cell"))?.materialize();
+  };
 
   handleScroll = () => {
     for (const callback of this.scrollCallbacks) {
@@ -861,20 +880,24 @@ class NotebookView {
       "editor.scrollPastEnd",
       this._scrollPastEndConfigOptions,
     );
-    if (scrollPastEnd) {
-      // Add padding-bottom equal to the container's height minus some minimal space
-      // This allows scrolling the last cell to near the top of the viewport
-      this.requestFrame(() => {
-        if (this.cellsContainer) {
-          const containerHeight = this.cellsContainer.clientHeight;
-          // Leave at least 50px visible at the bottom
-          const padding = Math.max(0, containerHeight - 50);
-          this.cellsContainer.style.paddingBottom = `${padding}px`;
-        }
-      });
-    } else {
+    if (!scrollPastEnd) {
+      if (this._paddingFrame) this.cancelFrame(this._paddingFrame);
+      this._paddingFrame = null;
       this.cellsContainer.style.paddingBottom = "";
+      return;
     }
+
+    // Both the border box and the scrollbar geometry can report one resize.
+    // Keep the last padding while hidden: clearing it clamps scrollTop before
+    // the tab's first visible frame can measure the restored viewport.
+    this._paddingFrame ??= this.requestFrame(() => {
+      this._paddingFrame = null;
+      const container = this.cellsContainer;
+      const height = container?.clientHeight;
+      if (!height) return;
+      const padding = `${Math.max(0, height - 50)}px`;
+      if (container.style.paddingBottom !== padding) container.style.paddingBottom = padding;
+    });
   }
 
   scrollPastEndConfigOptions() {
@@ -1378,6 +1401,7 @@ class NotebookView {
   destroy() {
     this.destroyed = true;
     this._kernelSubscription.dispose();
+    this._heightSubscription.dispose();
     this.kernelActionContext = null;
     this.cellViewport?.disconnect();
     this.cellViewport = null;

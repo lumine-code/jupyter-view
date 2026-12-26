@@ -247,12 +247,104 @@ describe("notebook view", () => {
     assert.notEqual(active.editor, null);
     assert.equal(offscreen.editor, null);
     assert.equal(offscreen.outputView, null);
+    assert.equal(offscreen.element.querySelector(".cell-actions"), null);
 
     container.scrollTop = offscreen.element.offsetTop;
     await globalThis.conditionPromise(() => Boolean(offscreen.editor));
     assert.ok(offscreen.outputView.element.textContent.includes("Output 90"));
+    assert.equal(offscreen.refs.runButton.getAttribute("aria-label"), "Run Cell");
     view.setActiveCellIndex(99);
     assert.notEqual(view.getCellView("99").editor, null);
+    assert.equal(
+      view.getCellView("99").refs.deleteButton.getAttribute("aria-label"),
+      "Delete Cell",
+    );
+  });
+
+  it("observes height limits once and updates the placeholders before revealing a cell", async (t) => {
+    const watch = t.mock.method(lumine.config, "onDidChange");
+    const cells = Array.from({ length: 100 }, (_, i) =>
+      cell(String(i), {
+        source: "x\n".repeat(32),
+        outputs: Array.from({ length: 4 }, () => ({
+          output_type: "stream",
+          name: "stdout",
+          text: "value",
+        })),
+      }),
+    );
+    view = new NotebookView({ cells, activeCellIndex: 0, editor: null });
+    const limits = watch.mock.calls.filter(
+      ({ arguments: [key] }) =>
+        key === "jupyter-view.input.maxHeight" || key === "jupyter-view.output.maxHeight",
+    );
+    assert.equal(limits.length, 2);
+    const target = view.getCellView("90");
+    const input = target.element.querySelector(".cell-input").firstElementChild;
+    const output = target.element.querySelector(".cell-output-container");
+    lumine.config.set("jupyter-view.input.maxHeight", 132);
+    lumine.config.set("jupyter-view.output.maxHeight", 150);
+    await globalThis.conditionPromise(
+      () => input.style.height === "132px" && output.style.height === "150px",
+    );
+    assert.equal(target.editor, null);
+    assert.equal(view.cellsContainer.querySelectorAll(".cell-actions").length, 1);
+    view.setActiveCellIndex(90);
+    assert.equal(target.editorContainer.style.maxHeight, "132px");
+    assert.equal(target.element.querySelector(".jupyter-outputs").style.maxHeight, "150px");
+    lumine.config.set("jupyter-view.input.maxHeight", 180);
+    await globalThis.conditionPromise(() => target.editorContainer.style.maxHeight === "180px");
+    view.destroy();
+    view = null;
+    for (const call of limits) assert.equal(call.result.disposed, true);
+  });
+
+  it("makes actions usable on a pointer jump and a keyboard jump after changing windows", async (t) => {
+    globalThis.attachToDOM(lumine.workspace.getElement());
+    const clearOutputAt = t.mock.fn();
+    view = mount(
+      Array.from({ length: 100 }, (_, i) => cell(String(i), { source: "x\n".repeat(12) })),
+      {
+        editor: { clearOutputAt },
+      },
+    );
+    view.cellsContainer.style.cssText = "flex:none;height:200px;overflow:auto";
+    const item = {
+      element: view.element,
+      getTitle: () => "Notebook controls",
+      canCopy: () => false,
+    };
+    await lumine.workspace.open(item);
+    const extra = await lumine.workspace.detachItem(item);
+    try {
+      const owner = extra.getDocument();
+      const target = view.getCellView("91");
+      assert.equal(target.contentDeferred, true);
+      view.cellsContainer.scrollTop = target.element.offsetTop;
+      target.element
+        .querySelector(".cell-gutter")
+        .dispatchEvent(new owner.defaultView.MouseEvent("mouseover", { bubbles: true }));
+      const clear = target.refs.clearButton;
+      assert.equal(clear.ownerDocument, owner);
+      clear
+        .querySelector("path")
+        .dispatchEvent(new owner.defaultView.MouseEvent("click", { bubbles: true }));
+      view.setActiveCellIndex(96);
+      const next = view.getCellView("96").refs.clearButton;
+      assert.equal(next.getAttribute("aria-label"), "Clear Output");
+      next.parentElement.style.display = "flex";
+      const top = view.cellsContainer.scrollTop;
+      next.focus({ preventScroll: true });
+      assert.equal(owner.activeElement, next);
+      assert.equal(view.cellsContainer.scrollTop, top);
+      next.click();
+      assert.deepEqual(globalThis.callArgs(clearOutputAt), [[91], [96]]);
+      assert.equal(target.refs.clearButton, clear);
+    } finally {
+      view.destroy();
+      view = null;
+      await lumine.workspace.discardEditorWindows();
+    }
   });
 
   it("destroys its cell views with itself", () => {

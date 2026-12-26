@@ -23,6 +23,60 @@ describe("notebook scrollmap linter severities", () => {
 });
 
 describe("notebook scrollmap document geometry", () => {
+  it("stops measuring after exceeding the limit of valid markers across all sources", (t) => {
+    const container = {
+      clientHeight: 100,
+      scrollHeight: 1000,
+      scrollTop: 0,
+      getBoundingClientRect: () => ({ top: 0 }),
+    };
+    const cells = Array.from({ length: 10 }, (_, i) => ({ id: String(i) }));
+    const measure = t.mock.fn(() => ({ top: 100 }));
+    const publish = t.mock.fn();
+    let threshold = 2;
+    let selected = [0, 1, 2, 3, 4, 5];
+    const map = Object.assign(Object.create(NotebookScrollmap.prototype), {
+      editor: {
+        document: { cells },
+        view: {
+          cellsContainer: container,
+          getCellView: () => ({ element: { offsetHeight: 10, getBoundingClientRect: measure } }),
+          getSelectedCells: () => selected,
+        },
+      },
+      Simplemap: class {},
+      scrollmap: { element: document.createElement("div"), setItems: publish },
+      observedContainer: container,
+      insertScrollmap: () => true,
+      isEnabled: () => true,
+      getThreshold: () => threshold,
+      getDepth: () => 2,
+      headers: [{ level: 3, prc: 90 }, { level: 1 }, { level: 1, prc: 20 }, { level: 2, prc: 30 }],
+      linterMessages: [{}, { prc: 5 }, { prc: 40 }],
+      markerForHeader: t.mock.fn((header) => (header.prc ? { prc: header.prc } : null)),
+      markerForLinterMessage: t.mock.fn((message) => (message.prc ? { prc: message.prc } : null)),
+    });
+    map.update();
+    assert.equal(measure.mock.callCount(), 3);
+    assert.equal(map.markerForHeader.mock.callCount(), 0);
+    assert.deepEqual(publish.mock.calls.at(-1).arguments[0], []);
+    assert.equal(map.layoutSnapshot, null);
+
+    selected = [0];
+    map.update();
+    assert.equal(map.markerForHeader.mock.callCount(), 3);
+    assert.equal(map.markerForLinterMessage.mock.callCount(), 0);
+    assert.deepEqual(publish.mock.calls.at(-1).arguments[0], []);
+
+    threshold = 5;
+    map.update();
+    assert.deepEqual(
+      publish.mock.calls.at(-1).arguments[0].map((item) => item.prc),
+      [5, 10, 20, 30, 40],
+    );
+    assert.equal(map.layoutSnapshot, null);
+  });
+
   it("projects wrapped and folded buffer rows through the editor's block geometry", (t) => {
     const component = {
       pixelPositionAfterBlocksForRow: t.mock.fn((row) => row * 20 + (row >= 3 ? 80 : 0)),

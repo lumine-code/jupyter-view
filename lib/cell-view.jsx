@@ -94,6 +94,15 @@ class EditorHost {
 }
 
 class CellView {
+  // The initial render already reads both limits. Observe changes once per
+  // notebook so unrelated config changes do not visit every offscreen cell.
+  static observeHeightChanges(refresh) {
+    return new CompositeDisposable(
+      lumine.config.onDidChange("jupyter-view.input.maxHeight", refresh),
+      lumine.config.onDidChange("jupyter-view.output.maxHeight", refresh),
+    );
+  }
+
   constructor(props) {
     this.props = props;
     this.contentDeferred = Boolean(props.deferContent);
@@ -105,8 +114,6 @@ class CellView {
     this._editorIsDirty = false; // Track if editor has unsaved changes
     this._updatingFromExternal = false; // Guard against feedback loops when syncing from other editors
     this._localChangeSourceRevision = null;
-    this._tooltips = new CompositeDisposable();
-    this._tooltipTargets = new WeakSet();
 
     etch.initialize(this);
     if (this.contentDeferred) {
@@ -118,12 +125,8 @@ class CellView {
       etch.updateSync(this);
     }
 
-    this._maxInputHeightDisposable = lumine.config.observe("jupyter-view.input.maxHeight", () => {
-      etch.update(this);
-    });
-    this._maxOutputHeightDisposable = lumine.config.observe("jupyter-view.output.maxHeight", () => {
-      etch.update(this);
-    });
+    if (!props.notebookView)
+      this._heightSubscription = CellView.observeHeightChanges(() => etch.update(this));
   }
 
   isMarkdownRendered(cell, active, mode) {
@@ -348,7 +351,7 @@ class CellView {
             />
           ) : null}
         </div>
-        {this.renderActions()}
+        {this.contentDeferred ? null : this.renderActions()}
       </div>
     );
   }
@@ -356,6 +359,9 @@ class CellView {
   // Tooltips attach to elements the diff keeps across updates, so each one is
   // registered once for the element it is on.
   readAfterUpdate() {
+    if (this.contentDeferred) return;
+    this._tooltips ??= new CompositeDisposable();
+    this._tooltipTargets ??= new WeakSet();
     this.addTooltip(this.refs.runButton, {
       title: "Run Cell",
       keyBindingCommand: "jupyter-view:run-cell",
@@ -985,9 +991,8 @@ class CellView {
 
   destroy() {
     if (this.contentDeferred) this.props.notebookView.stopDeferringCell(this);
-    this._tooltips.dispose();
-    this._maxInputHeightDisposable?.dispose();
-    this._maxOutputHeightDisposable?.dispose();
+    this._tooltips?.dispose();
+    this._heightSubscription?.dispose();
 
     // Cancel any pending grammar retry
     this._grammarRetryScheduled = false;
