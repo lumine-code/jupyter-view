@@ -42,7 +42,9 @@
     "styles"
   ],
   "scripts": {
-    "test": "lumine --test spec",
+    "test": "npm run test:unit && npm run test:integration",
+    "test:unit": "node --test \"test/**/*.test.js\"",
+    "test:integration": "lumine --test spec",
     "benchmark:source": "lumine --test benchmark",
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --write .",
