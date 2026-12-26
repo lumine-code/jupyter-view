@@ -761,18 +761,36 @@ class NotebookView {
     this._dropIndicatorPosition = target?.indicatorPosition || null;
     this._dropIndicatorElement = nextElement;
     this._dropIndicatorClass = nextClass;
+    if (nextElement) this.watchCellDragPane();
+  }
+
+  // Switching tabs need not move focus. Watch only the pane displaying
+  // this drag, so moving over another split does not cancel the source.
+  watchCellDragPane() {
+    const { editor } = this.props;
+    if (!editor || this._dragPaneSubscription) return;
+    this._dragPaneSubscription = lumine.workspace
+      .paneForItem(editor)
+      ?.onDidChangeActiveItem((item) => {
+        if (item !== editor) this.finishCellDrag();
+      });
   }
 
   clearCellDropIndicator() {
-    this.getCellView(this._dropIndicatorCellId)?.element?.classList.remove(
-      "drop-above",
-      "drop-below",
-    );
+    if (this._dropIndicatorCellId != null) {
+      const current = this.getCellView(this._dropIndicatorCellId)?.element;
+      if (current !== this._dropIndicatorElement)
+        current?.classList.remove("drop-above", "drop-below");
+    }
     this._dropIndicatorElement?.classList.remove("drop-above", "drop-below");
     this._dropIndicatorCellId = null;
     this._dropIndicatorPosition = null;
     this._dropIndicatorElement = null;
     this._dropIndicatorClass = null;
+    if (!this.draggingCellIds.size) {
+      this._dragPaneSubscription?.dispose();
+      this._dragPaneSubscription = null;
+    }
   }
 
   cancelCellDragLeave() {
@@ -824,6 +842,7 @@ class NotebookView {
     this.finishCellDrag();
     this.draggingCellId = payload.primaryCellId;
     this.draggingCellIds = new Set(payload.cellIds);
+    this.watchCellDragPane();
     for (const cellId of payload.cellIds) {
       this.getCellView(cellId)?.element?.classList.add("dragging");
     }
@@ -840,12 +859,15 @@ class NotebookView {
   finishCellDrag() {
     this.cancelCellDragLeave();
     this.stopAutoScroll();
-    this.clearCellDropIndicator();
-    for (const cell of this.element.querySelectorAll(".jupyter-cell")) {
-      cell.classList.remove("dragging", "drop-above", "drop-below");
+    // The window blur listener also sees ordinary focus transfers. Removing
+    // even absent classes on every cell would enqueue mutations for all of them.
+    for (const cellId of this.draggingCellIds) {
+      this.getCellView(cellId)?.element?.classList.remove("dragging");
     }
+    if (this.draggingCellIds.size) this._mouseButtonDown = false;
     this.draggingCellId = null;
     this.draggingCellIds.clear();
+    this.clearCellDropIndicator();
   }
 
   startAutoScroll() {

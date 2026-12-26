@@ -130,6 +130,73 @@ describe("notebook cell drag and drop", () => {
     return { dragOver, drop };
   }
 
+  it("leaves cell classes untouched on a captured blur with no drag", async (t) => {
+    const { editor } = await buildNotebook(["a", "null", "c"]);
+    const observer = new MutationObserver(() => {});
+    t.after(() => observer.disconnect());
+    observer.observe(editor.view.cellsContainer, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["class"],
+    });
+    const input = document.createElement("input");
+    globalThis.attachToDOM(input);
+    input.dispatchEvent(new FocusEvent("blur"));
+    assert.equal(observer.takeRecords().length, 0);
+  });
+
+  it("cleans up only the dragged cells and indicator when the window loses focus", async (t) => {
+    const notebook = await buildNotebook(["a", "b", "c", "d"]);
+    const { view } = notebook.editor;
+    view.replaceSelection([0, 2]);
+    const transfer = startDrag(notebook, "a");
+    const source = cellElement(notebook.editor, "a");
+    // Native HTML dragging takes the pointer away from the source element.
+    for (const type of ["pointercancel", "lostpointercapture"]) {
+      source.dispatchEvent(new PointerEvent(type, { bubbles: true }));
+    }
+    assert.deepEqual([...view.draggingCellIds], ["a", "c"]);
+    transfer.mode = "protected";
+    const target = cellElement(notebook.editor, "b");
+    dragEvent("dragover", target, transfer);
+    dragEvent("dragleave", target, transfer);
+    assert.ok(view._dropIndicatorElement);
+    assert.ok(view._dragLeaveFrame);
+    view.startAutoScroll();
+    const observer = new MutationObserver(() => {});
+    t.after(() => observer.disconnect());
+    observer.observe(cellElement(notebook.editor, "d"), { attributes: true });
+    window.dispatchEvent(new FocusEvent("blur"));
+    assert.equal(view._dragLeaveFrame, null);
+    assert.equal(view._autoScrollInterval, null);
+    assert.equal(view.draggingCellIds.size, 0);
+    assert.equal(view.cellsContainer.querySelector(".dragging, .drop-above, .drop-below"), null);
+    assert.equal(observer.takeRecords().length, 0);
+  });
+
+  it("clears a drag when switching tabs without moving focus", async (t) => {
+    const notebook = await buildNotebook(["a", "b"]);
+    const { view } = notebook.editor;
+    const pane = lumine.workspace.getActivePane();
+    const other = lumine.workspace.buildTextEditor();
+    t.after(() => other.destroy());
+    pane.activateItem(notebook.editor, { activatePane: true });
+    await new Promise(requestAnimationFrame);
+    const outside = document.createElement("button");
+    globalThis.attachToDOM(outside);
+    outside.focus();
+    const transfer = startDrag(notebook, "a");
+    transfer.mode = "protected";
+    dragEvent("dragover", cellElement(notebook.editor, "b"), transfer);
+    view.startAutoScroll();
+    assert.equal(view.draggingCellIds.size, 1);
+    pane.activateItem(other);
+    await new Promise(requestAnimationFrame);
+    assert.equal(view.draggingCellIds.size, 0);
+    assert.equal(view._autoScrollInterval, null);
+    assert.equal(view.cellsContainer.querySelector(".dragging, .drop-above, .drop-below"), null);
+  });
+
   it("keeps an accepted dragover away from the document fallback", async (t) => {
     const notebook = await buildNotebook(["a", "b"]);
     const dataTransfer = startDrag(notebook, "a");
