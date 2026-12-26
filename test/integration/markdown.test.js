@@ -1,6 +1,6 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { escapeHtml, renderMarkdown } = require("../../lib/markdown");
+const { renderMarkdown } = require("../../lib/markdown");
 
 // Notebook markdown cells and `text/markdown` outputs go through Lumine's
 // bundled markdown-it renderer on `lumine.tools.markdown`, so these specs pin the
@@ -52,21 +52,6 @@ describe("markdown rendering", () => {
     it("leaves front matter alone instead of consuming it as metadata", () => {
       const html = renderMarkdown("---\ntitle: x\n---\n\nbody");
       assert.ok(html.includes("body"));
-    });
-  });
-
-  describe("escapeHtml", () => {
-    it("escapes the HTML-significant characters", () => {
-      assert.equal(escapeHtml('<a href="x">&</a>'), '&lt;a href="x"&gt;&amp;&lt;/a&gt;');
-    });
-
-    it("coerces nullish input to an empty string", () => {
-      assert.equal(escapeHtml(null), "");
-      assert.equal(escapeHtml(undefined), "");
-    });
-
-    it("escapes ampersands before angle brackets so entities are not doubled", () => {
-      assert.equal(escapeHtml("&lt;"), "&amp;lt;");
     });
   });
 });

@@ -32,10 +32,7 @@ describe("notebook search scrolling", () => {
   for (const method of ["selectNext", "selectPrevious", "selectFirstFromCursor", "selectAll"]) {
     it(`uses the caller's nearest mode for ${method}`, async () => {
       assert.equal((await adapter[method]({ mode: "nearest" })).found, true);
-      assert.deepEqual(
-        editor.scrollToCursorPosition.mock.calls.map((call) => call.arguments),
-        [[{ mode: "nearest" }]],
-      );
+      assert.deepEqual(globalThis.callArgs(editor.scrollToCursorPosition), [[{ mode: "nearest" }]]);
       assert.deepEqual(editor.getSelectedBufferRange().serialize(), [
         [0, 1],
         [0, 2],
@@ -50,9 +47,6 @@ describe("notebook search scrolling", () => {
 
   it("defaults direct result navigation to the shared zone", async () => {
     assert.equal((await adapter.selectNext()).found, true);
-    assert.deepEqual(
-      editor.scrollToCursorPosition.mock.calls.map((call) => call.arguments),
-      [[{ mode: "zone" }]],
-    );
+    assert.deepEqual(globalThis.callArgs(editor.scrollToCursorPosition), [[{ mode: "zone" }]]);
   });
 });

@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const etch = require("@lumine-code/etch");
 const { CompositeDisposable, Disposable, Emitter } = require("lumine");
 
@@ -74,19 +73,11 @@ describe("notebook kernel toolbar", () => {
 
     for (const signal of signals) {
       button(signal).click();
-      assert.ok(
-        ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-          provider.signalKernelForItem.mock.calls,
-          [
-            notebook,
-            {
-              session: bound,
-              generation: 2,
-              signal,
-            },
-          ],
-        ),
-      );
+      globalThis.assertCalledWith(provider.signalKernelForItem, notebook, {
+        session: bound,
+        generation: 2,
+        signal,
+      });
     }
 
     assert.equal(provider.signalKernelForItem.mock.callCount(), 3);
@@ -105,13 +96,10 @@ describe("notebook kernel toolbar", () => {
     button("interrupt").click();
     button("interrupt").click();
 
-    assert.deepEqual(
-      provider.signalKernelForItem.mock.calls.map((call) => call.arguments),
-      [
-        [notebook, { session: old, generation: 4, signal: "interrupt" }],
-        [notebook, { session: replacement, generation: 0, signal: "interrupt" }],
-      ],
-    );
+    assert.deepEqual(globalThis.callArgs(provider.signalKernelForItem), [
+      [notebook, { session: old, generation: 4, signal: "interrupt" }],
+      [notebook, { session: replacement, generation: 0, signal: "interrupt" }],
+    ]);
   });
 
   it("discovers a shared session when the new notebook pane is absent from the cached state", (t) => {
@@ -119,10 +107,7 @@ describe("notebook kernel toolbar", () => {
     publish(provider);
     etch.updateSync(view);
 
-    assert.deepEqual(
-      provider.getKernelForItem.mock.calls.map((call) => call.arguments),
-      [[notebook]],
-    );
+    assert.deepEqual(globalThis.callArgs(provider.getKernelForItem), [[notebook]]);
     assert.deepEqual(disabled(), [false, false, false]);
   });
 
@@ -181,19 +166,16 @@ describe("notebook kernel toolbar", () => {
     older.bind(olderSession);
     etch.updateSync(view);
     button("interrupt").click();
-    assert.deepEqual(
-      older.signalKernelForItem.mock.calls.map((call) => call.arguments),
+    assert.deepEqual(globalThis.callArgs(older.signalKernelForItem), [
       [
-        [
-          notebook,
-          {
-            session: olderSession,
-            generation: 1,
-            signal: "interrupt",
-          },
-        ],
+        notebook,
+        {
+          session: olderSession,
+          generation: 1,
+          signal: "interrupt",
+        },
       ],
-    );
+    ]);
     assert.equal(newer.signalKernelForItem.mock.callCount(), 0);
 
     olderEdge.dispose();
@@ -223,19 +205,16 @@ describe("notebook kernel toolbar", () => {
     assert.deepEqual(disabled(), [false, false, false]);
 
     publications.registrations.dispose();
-    assert.deepEqual(
-      older.signalKernelForItem.mock.calls.map((call) => call.arguments),
+    assert.deepEqual(globalThis.callArgs(older.signalKernelForItem), [
       [
-        [
-          notebook,
-          {
-            session: olderSession,
-            generation: 1,
-            signal: "interrupt",
-          },
-        ],
+        notebook,
+        {
+          session: olderSession,
+          generation: 1,
+          signal: "interrupt",
+        },
       ],
-    );
+    ]);
     assert.equal(retiring.signalKernelForItem.mock.callCount(), 0);
     etch.updateSync(view);
     assert.deepEqual(disabled(), [false, true, false]);

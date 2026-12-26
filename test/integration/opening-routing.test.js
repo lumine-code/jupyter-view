@@ -1,6 +1,5 @@
 const { describe, beforeEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -12,7 +11,7 @@ describe("jupyter-view workspace opening", () => {
     main = (await lumine.packages.activatePackage("jupyter-view")).mainModule;
   });
 
-  it("keeps notebook viewing available when automatic opening is disabled", async () => {
+  it("keeps notebook viewing available when automatic opening is disabled", () => {
     lumine.config.set("jupyter-view.notebook.useOpener", false);
     const choice = lumine.workspace
       .getAvailablePathOpeners("C:/project/notebook.ipynb")
@@ -87,6 +86,6 @@ describe("jupyter-view workspace opening", () => {
     );
 
     assert.equal(await main.newNotebook(), editor);
-    assert.ok(open.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [editor])));
+    globalThis.assertCalledWith(open, editor);
   });
 });

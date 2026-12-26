@@ -24,9 +24,6 @@ describe("notebook output selections across documents", () => {
     assert.equal(document.getSelection().toString(), output.textContent);
     const copy = t.mock.method(lumine.clipboard, "write", () => {});
     lumine.commands.dispatch(output, "core:copy");
-    assert.deepEqual(
-      copy.mock.calls.map((call) => call.arguments),
-      [["auxiliary notebook selection"]],
-    );
+    assert.deepEqual(globalThis.callArgs(copy), [["auxiliary notebook selection"]]);
   });
 });

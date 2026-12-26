@@ -35,10 +35,10 @@ describe("notebook scrollmap document geometry", () => {
       })),
     };
     assert.deepEqual(NotebookScrollmap.rowPixelRange(editor, 4, 5), { top: 140, bottom: 260 });
-    assert.deepEqual(
-      editor.screenPositionForBufferPosition.mock.calls.map((call) => call.arguments),
-      [[[4, 0]], [[5, Infinity]]],
-    );
+    assert.deepEqual(globalThis.callArgs(editor.screenPositionForBufferPosition), [
+      [[4, 0]],
+      [[5, Infinity]],
+    ]);
     assert.equal(NotebookScrollmap.rowPixelRange(null, 0, 0), null);
   });
 

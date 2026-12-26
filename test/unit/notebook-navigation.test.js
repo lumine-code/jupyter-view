@@ -2,7 +2,7 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { NotebookNavigation } = require("../lib/notebook-navigation");
+const { NotebookNavigation } = require("../../lib/notebook-navigation");
 
 function heading(text, level, cellIndex, cellRow = 0) {
   return { text, level, cellIndex, cellRow, classList: [] };

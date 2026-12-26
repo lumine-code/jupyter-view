@@ -43,14 +43,8 @@ describe("Notebook registration helper ownership", () => {
     const watchEdge = pack.mainModule.consumeAutocompleteWatchEditor(watch);
     const added = linter.addLinterEditor(editor, { lint: false });
     const watched = autocomplete.watchCellEditor(editor);
-    assert.deepEqual(
-      register.mock.calls.map((call) => call.arguments),
-      [[editor, { lint: false }]],
-    );
-    assert.deepEqual(
-      watch.mock.calls.map((call) => call.arguments),
-      [[editor, ["default", "workspace-center"]]],
-    );
+    assert.deepEqual(globalThis.callArgs(register), [[editor, { lint: false }]]);
+    assert.deepEqual(globalThis.callArgs(watch), [[editor, ["default", "workspace-center"]]]);
     added.dispose();
     watched.dispose();
     linterEdge.dispose();

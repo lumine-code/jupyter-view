@@ -5,7 +5,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const test = require("node:test");
-const { prepareNativeControl } = require("../script/prepare-native-control");
+const { prepareNativeControl } = require("../../script/prepare-native-control");
 
 function checkout(t, name = "jupyter-view") {
   const base = fs.realpathSync.native(os.tmpdir());

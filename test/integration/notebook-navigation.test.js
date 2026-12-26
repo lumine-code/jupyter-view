@@ -71,7 +71,7 @@ describe("notebook navigation adapter", () => {
   it("reports the preamble from real cell positions despite a later active heading", () => {
     flush();
     const [headers, options] = callback.mock.calls.at(-1).arguments;
-    assert.ok(headers[0].startPoint.row === 0);
+    assert.equal(headers[0].startPoint.row, 0);
     assert.equal(headers[0].cellIndex, 2);
     assert.equal(headers[1].currentCount, 1);
     assert.equal(
@@ -124,7 +124,7 @@ describe("notebook navigation adapter", () => {
     });
     events.emit("scroll");
     subscription.dispose();
-    assert.ok(frames.size === 0);
+    assert.equal(frames.size, 0);
     events.emit("scroll");
     editor.emitter.emit("did-change-navigation");
     flush();

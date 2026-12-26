@@ -2,7 +2,7 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { reviewAudit } = require("../script/check-audit");
+const { reviewAudit } = require("../../script/check-audit");
 
 function fixture() {
   const advisory = {

@@ -71,14 +71,8 @@ describe("jupyter-view Launcher provider", () => {
     );
 
     assert.equal(await main.newNotebook(), editor);
-    assert.deepEqual(
-      create.mock.calls.map((call) => call.arguments),
-      [[]],
-    );
-    assert.deepEqual(
-      open.mock.calls.map((call) => call.arguments),
-      [[editor]],
-    );
+    assert.deepEqual(globalThis.callArgs(create), [[]]);
+    assert.deepEqual(globalThis.callArgs(open), [[editor]]);
   });
 
   it("does not allocate a notebook for an aborted request", async (t) => {

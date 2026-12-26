@@ -88,7 +88,7 @@ describe("canonical notebook source snapshots", () => {
       release();
       await opening;
       assert.ok(buffer.getLength() > original.length);
-      assert.ok(controller.pendingWrites.length === 0);
+      assert.equal(controller.pendingWrites.length, 0);
     } finally {
       release();
       await Promise.allSettled([opening]);

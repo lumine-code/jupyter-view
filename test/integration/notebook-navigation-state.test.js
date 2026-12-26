@@ -91,7 +91,7 @@ describe("notebook navigation snapshots and state changes", () => {
       );
     }
     assert.equal(initial[0].children[0], child);
-    assert.ok(child.currentCount === 0);
+    assert.equal(child.currentCount, 0);
     assert.equal(initial[1].currentCount, 1);
 
     visible = [1];
@@ -161,11 +161,7 @@ describe("notebook navigation snapshots and state changes", () => {
     notebook.updateMetadata({ title: "Notebook title" });
     flush();
     assert.equal(scan.mock.callCount(), 1);
-    assert.equal(
-      publish.mock.calls.map((call) => call.arguments).filter(([headers]) => headers !== null)
-        .length,
-      1,
-    );
+    assert.equal(globalThis.callArgs(publish).filter(([headers]) => headers !== null).length, 1);
     editor.setActiveCell(3);
     flush();
     assert.equal(scan.mock.callCount(), 1);
@@ -189,7 +185,7 @@ describe("notebook navigation snapshots and state changes", () => {
       assert.equal(scrollmap.headerIndexes, indexes);
       assert.equal(headers.find((header) => header.cellIndex === 3).currentCount, 1);
       assert.equal(headers.find((header) => header.cellIndex === 3).visibility, 1);
-      assert.ok(headers.find((header) => header.cellIndex === 1).currentCount === 0);
+      assert.equal(headers.find((header) => header.cellIndex === 1).currentCount, 0);
       assert.equal(scan.mock.callCount(), 1);
 
       notebook.updateCellSource(1, "## New marker caption");
@@ -214,19 +210,16 @@ describe("notebook navigation snapshots and state changes", () => {
     scan.mock.resetCalls();
     events.emit("scroll");
     flush();
-    assert.deepEqual(
-      publish.mock.calls.map((call) => call.arguments),
+    assert.deepEqual(globalThis.callArgs(publish), [
       [
-        [
-          null,
-          {
-            instant: false,
-            scrollBoundary: "start",
-            stateChanges: [],
-          },
-        ],
+        null,
+        {
+          instant: false,
+          scrollBoundary: "start",
+          stateChanges: [],
+        },
       ],
-    );
+    ]);
     assert.equal(scan.mock.callCount(), 0);
   });
 
@@ -236,7 +229,7 @@ describe("notebook navigation snapshots and state changes", () => {
     events.emit("scroll");
     assert.equal(frames.size, 1);
     subscriptions.dispose();
-    assert.ok(frames.size === 0);
+    assert.equal(frames.size, 0);
     notebook.updateCellSource(0, "# Changed while unobserved");
     events.emit("scroll");
     flush();
@@ -245,7 +238,7 @@ describe("notebook navigation snapshots and state changes", () => {
 
     const observation = editor.observeNavigationHeaders(publish);
     editor.emitter.emit("did-destroy");
-    assert.ok(frames.size === 0);
+    assert.equal(frames.size, 0);
     flush();
     assert.equal(publish.mock.callCount(), 0);
     observation.dispose();

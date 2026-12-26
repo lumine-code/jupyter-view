@@ -59,7 +59,7 @@ describe("output view", () => {
     const output = { output_type: "stream", text };
     view = mount([output]);
     assert.ok(view.element.textContent.includes("complete stored data is preserved"));
-    assert.ok(service.calls.length === 0);
+    assert.equal(service.calls.length, 0);
     assert.equal(text.join.mock.callCount(), 0);
     assert.equal(output.text, text);
   });

@@ -217,7 +217,7 @@ describe("jupyter adapter kernel language", () => {
     assert.equal(adapter.getRunTarget(1), null);
 
     adapter.setActiveTargetId(first.id);
-    assert.ok(editor.activeCellIndex === 0);
+    assert.equal(editor.activeCellIndex, 0);
   });
 
   it("resolves delayed execution callbacks by cell id after structural edits", (t) => {
@@ -226,7 +226,7 @@ describe("jupyter adapter kernel language", () => {
     const neighbor = document_.insertCell(1, "code");
     neighbor.source = "neighbor";
     const target = adapter.getRunTarget(original.id);
-    assert.ok(target.index === 0);
+    assert.equal(target.index, 0);
 
     const inserted = document_.insertCell(0, "code");
     inserted.source = "inserted";
@@ -261,7 +261,7 @@ describe("jupyter adapter kernel language", () => {
     assert.deepEqual(neighbor.outputs, []);
     assert.equal(neighbor.executionCount, null);
     assert.equal(setActiveCell.mock.callCount(), 0);
-    assert.ok(editor.activeCellIndex === 0);
+    assert.equal(editor.activeCellIndex, 0);
   });
 
   it("tracks parallel executions of one cell independently", (t) => {

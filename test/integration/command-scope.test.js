@@ -1,6 +1,5 @@
 const { describe, beforeEach, it, afterEach } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const fs = require("fs");
 const path = require("path");
 const NotebookDocument = require("../../lib/notebook-document");
@@ -211,10 +210,10 @@ describe("jupyter-view notebook resolution", () => {
       );
       await lumine.commands.dispatch(legacy._containerElement, "jupyter-view:scroll-down");
       await lumine.commands.dispatch(legacy._containerElement, "jupyter-view:scroll-up-precisely");
-      assert.deepEqual(
-        scrollBy.mock.calls.map((call) => call.arguments),
-        [[{ top: 240, behavior: "smooth" }], [{ top: -60, behavior: "smooth" }]],
-      );
+      assert.deepEqual(globalThis.callArgs(scrollBy), [
+        [{ top: 240, behavior: "smooth" }],
+        [{ top: -60, behavior: "smooth" }],
+      ]);
       assert.equal(legacy.activeCellIndex, index);
     } finally {
       delete scrollbars.createPageScroller;
@@ -337,7 +336,7 @@ describe("jupyter-view notebook resolution", () => {
       checked: true,
     });
     assert.equal(state("jupyter-view:toggle-cell-output"), null);
-    assert.ok(dispatched.activeCellIndex === 0);
+    assert.equal(dispatched.activeCellIndex, 0);
   });
 
   it("deletes the context cell instead of a different active cell", () => {
@@ -348,7 +347,7 @@ describe("jupyter-view notebook resolution", () => {
 
     lumine.commands.dispatch(cellTarget(1), "jupyter-view:delete-cell");
 
-    assert.ok(dispatched.document.getCellIndexById(first.id) === 0);
+    assert.equal(dispatched.document.getCellIndexById(first.id), 0);
     assert.equal(dispatched.document.getCellIndexById(second.id), -1);
   });
 
@@ -360,7 +359,7 @@ describe("jupyter-view notebook resolution", () => {
 
     lumine.commands.dispatch(cellTarget(1), "jupyter-view:clear-output");
 
-    assert.ok(clear.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [1])));
+    globalThis.assertCalledWith(clear, 1);
     assert.deepEqual(dispatched.view.getSelectedCells(), [0, 1]);
   });
 

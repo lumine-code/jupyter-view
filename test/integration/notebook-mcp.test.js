@@ -550,7 +550,7 @@ describe("live notebook MCP control", () => {
       cancelled,
       (error) => error instanceof Error && /cancelled/.test(error.message),
     );
-    assert.ok(control.waits.size === 0);
+    assert.equal(control.waits.size, 0);
     const waits = Array.from({ length: 8 }, () =>
       control.waitForNotebookChange({ ...request, afterRevision: current.changeRevision }),
     );
@@ -563,7 +563,7 @@ describe("live notebook MCP control", () => {
       (await Promise.allSettled(waits)).every((result) => result.status === "rejected"),
       true,
     );
-    assert.ok(control.waits.size === 0);
+    assert.equal(control.waits.size, 0);
   });
 
   it("reports timeout and close and advertises explicit MCP schemas", async () => {
@@ -592,7 +592,7 @@ describe("live notebook MCP control", () => {
     editor.destroy();
     assert.equal(document.isDestroyed(), true);
     assert.equal(control.records.has(notebookId), false);
-    assert.ok(control.waits.size === 0);
+    assert.equal(control.waits.size, 0);
     assert.equal((await close).kind, "closed");
     const tools = notebookTools(control);
     assert.ok(tools.map((tool) => tool.name).includes("EditJupyterCell"));
@@ -623,7 +623,7 @@ describe("live notebook MCP control", () => {
     assert.equal(control.waits.size, 1);
     two.abort();
     one.abort();
-    assert.ok(control.waits.size === 0);
+    assert.equal(control.waits.size, 0);
     first.destroy();
     await assert.rejects(
       firstWait,

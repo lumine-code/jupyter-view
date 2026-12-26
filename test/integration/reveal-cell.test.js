@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const NotebookDocument = require("../../lib/notebook-document");
 const JupyterNotebookEditor = require("../../lib/jupyter-notebook-editor");
 
@@ -57,19 +56,16 @@ describe("JupyterNotebookEditor.revealCell", () => {
     (await nextFrame())();
     assert.equal(await reveal, true);
     assert.equal(editor.activeCellIndex, 2);
-    assert.deepEqual(
-      open.mock.calls.map((call) => call.arguments),
+    assert.deepEqual(globalThis.callArgs(open), [
       [
-        [
-          editor,
-          {
-            searchAllPanes: true,
-            pane,
-            signal,
-          },
-        ],
+        editor,
+        {
+          searchAllPanes: true,
+          pane,
+          signal,
+        },
       ],
-    );
+    ]);
 
     assert.equal(await editor.revealCell(99), false);
     assert.equal(editor.activeCellIndex, 2);
@@ -120,10 +116,7 @@ describe("JupyterNotebookEditor.revealCell", () => {
     document_.moveCell(2, 0);
     first();
     const second = await nextFrame();
-    assert.deepEqual(
-      scroll.mock.calls.map((call) => call.arguments),
-      [[0]],
-    );
+    assert.deepEqual(globalThis.callArgs(scroll), [[0]]);
     document_.moveCell(0, 1);
     second();
 
@@ -205,12 +198,7 @@ describe("JupyterNotebookEditor.revealCell", () => {
 
     editor.revealLinterMessage(message);
 
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        editor.revealCell.mock.calls,
-        [2, { row: 1, column: 2 }],
-      ),
-    );
+    globalThis.assertCalledWith(editor.revealCell, 2, { row: 1, column: 2 });
   });
 
   it("activates the notebook through the workspace before revealing a navigation header", async (t) => {
@@ -253,10 +241,7 @@ describe("JupyterNotebookEditor.revealCell", () => {
       "stable outline reveal completed",
     );
 
-    assert.deepEqual(
-      scroll.mock.calls.map((call) => call.arguments),
-      [[3]],
-    );
+    assert.deepEqual(globalThis.callArgs(scroll), [[3]]);
     assert.equal(editor.getActiveCell(), cell);
     assert.deepEqual(editor.getCellEditorById(cell.id).getCursorBufferPosition().toArray(), [1, 0]);
   });
@@ -289,10 +274,7 @@ describe("JupyterNotebookEditor.revealCell", () => {
       () => editor.cellReveal === null,
       "newer outline reveal completed",
     );
-    assert.deepEqual(
-      scroll.mock.calls.map((call) => call.arguments),
-      [[3]],
-    );
+    assert.deepEqual(globalThis.callArgs(scroll), [[3]]);
     assert.equal(editor.view.getMode(), "command");
   });
 });

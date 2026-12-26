@@ -82,10 +82,7 @@ describe("notebook action icons", () => {
       assert.equal(button.querySelector("svg").getAttribute("aria-hidden"), "true");
       dispatch.mock.resetCalls();
       button.querySelector("path").dispatchEvent(new MouseEvent("click", { bubbles: true }));
-      assert.deepEqual(
-        dispatch.mock.calls.map((call) => call.arguments),
-        [[view.element, entry[0]]],
-      );
+      assert.deepEqual(globalThis.callArgs(dispatch), [[view.element, entry[0]]]);
     }
     const editor = { clearAllOutputs: t.mock.fn() };
     view.update({ editor });

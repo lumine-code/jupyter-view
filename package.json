@@ -44,7 +44,7 @@
   ],
   "scripts": {
     "test": "npm run test:unit && npm run test:integration",
-    "test:unit": "node --test \"test/*.test.js\" \"test/unit/**/*.test.js\"",
+    "test:unit": "node --test \"test/unit/**/*.test.js\"",
     "test:integration": "lumine --test test/integration",
     "benchmark:source": "lumine --test benchmark/source-editor-benchmark.test.js",
     "lint": "eslint . --max-warnings 0",

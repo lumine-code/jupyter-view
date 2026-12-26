@@ -85,7 +85,7 @@ describe("notebook navigation-panel integration", () => {
           1,
         "active notebook detail",
       );
-      assert.ok(navigation.headers[0].currentCount === 0);
+      assert.equal(navigation.headers[0].currentCount, 0);
       assert.equal(navigation.headers[0].stackCount, 1);
 
       const container = editor.view.cellsContainer;
@@ -135,7 +135,7 @@ describe("notebook navigation-panel integration", () => {
         "active heading at the updated path",
       );
       assert.equal(navigation.headers, headers);
-      assert.ok(headers[0].children[0].currentCount === 0);
+      assert.equal(headers[0].children[0].currentCount, 0);
       assert.equal(headers[0].children[1].currentCount, 1);
       assert.equal(headers[0].stackCount, 1);
       assert.equal(build.mock.callCount(), 0);

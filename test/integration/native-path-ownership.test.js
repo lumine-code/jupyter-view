@@ -1,6 +1,5 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -85,7 +84,7 @@ describe("notebook native path ownership", () => {
     editors.push(second);
     assert.equal(second.document, first.document);
     assert.equal(second.document.getCell(0).source, "owned source");
-    assert.ok(lookup.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [file])));
+    globalThis.assertCalledWith(lookup, file);
     assert.equal(read.mock.callCount(), 0);
   });
 

@@ -81,7 +81,7 @@ describe("notebook execution requests and provider lifecycle", () => {
     await main.executeNotebook("next", false, event());
     assert.equal(execution.execute.mock.callCount(), 1);
     assert.equal(notebook.document.getCellCount(), 2);
-    assert.ok(active.activeCellIndex === 0);
+    assert.equal(active.activeCellIndex, 0);
   });
 
   it("checks the next cell's grammar before moving", async (t) => {
@@ -94,7 +94,7 @@ describe("notebook execution requests and provider lifecycle", () => {
     assert.equal(main.canExecuteNotebook("next", event()), false);
     await main.executeNotebook("next", false, event());
     assert.equal(execution.execute.mock.callCount(), 0);
-    assert.ok(notebook.activeCellIndex === 0);
+    assert.equal(notebook.activeCellIndex, 0);
   });
 
   it("stops on an empty neighbour without starting code from a later cell", async (t) => {

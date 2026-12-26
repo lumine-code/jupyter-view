@@ -81,7 +81,7 @@ describe("notebook source and structural operations", () => {
     assert.equal(document.cells[split.activeCellIndex].id, id);
     assert.deepEqual([...split.view.selectedCells], [1]);
     document.deleteCell(0);
-    assert.ok(split.activeCellIndex === 0);
+    assert.equal(split.activeCellIndex, 0);
     assert.deepEqual([...split.view.selectedCells], [0]);
   });
 
@@ -105,7 +105,7 @@ describe("notebook source and structural operations", () => {
       }),
     );
     assert.ok(attempts < 20);
-    assert.ok(adapter.getResultCount() === 0);
+    assert.equal(adapter.getResultCount(), 0);
   });
 
   it("preserves full-cell regex context and capture substitutions while replacing", async () => {

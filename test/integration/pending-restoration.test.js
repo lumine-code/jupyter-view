@@ -35,7 +35,7 @@ describe("pending notebook view ownership", () => {
     await loading;
     assert.equal(editor.document, null);
     assert.deepEqual(registry.getDocuments(), []);
-    assert.ok(registry._pendingViews.size === 0);
+    assert.equal(registry._pendingViews.size, 0);
   });
 
   it("publishes the restored document binding without announcing a spurious path change", async (t) => {
@@ -77,7 +77,7 @@ describe("pending notebook view ownership", () => {
       assert.equal(second.document.refCount, 1);
       assert.equal(second.document.getCell(0).source, "restored source");
       assert.deepEqual(registry.getDocuments(), [second.document]);
-      assert.ok(registry._pendingViews.size === 0);
+      assert.equal(registry._pendingViews.size, 0);
     } finally {
       second.destroy();
     }

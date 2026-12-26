@@ -191,7 +191,7 @@ describe("snapshot notebook search", () => {
       buffers.every((buffer) => buffer.isDestroyed()),
       true,
     );
-    assert.ok(adapter.getResultCount() === 0);
+    assert.equal(adapter.getResultCount(), 0);
     assert.deepEqual(adapter.states, []);
   });
 
@@ -261,7 +261,7 @@ describe("snapshot notebook search", () => {
     assert.equal((await adapter.selectFirstFromCursor()).found, false);
     assert.equal(notebook.view.setMode.mock.callCount(), 0);
     assert.equal(editors[0].setSelectedBufferRange.mock.callCount(), 0);
-    assert.ok(adapter.getResultCount() === 0);
+    assert.equal(adapter.getResultCount(), 0);
   });
 
   it("can navigate back to a Markdown cell whose editor was retired during reveal", async (t) => {
@@ -279,7 +279,7 @@ describe("snapshot notebook search", () => {
     assert.equal((await adapter.selectNext()).found, true);
     assert.equal(notebook.activeCellIndex, 1);
     assert.equal((await adapter.selectPrevious()).found, true);
-    assert.ok(notebook.activeCellIndex === 0);
+    assert.equal(notebook.activeCellIndex, 0);
     await adapter.scanPromise;
     assert.equal(adapter.getResultCount(), 2);
   });
@@ -318,7 +318,7 @@ describe("snapshot notebook search", () => {
     setup(["x y y"], false);
     await adapter.search(query(/x/g));
     adapter.onDidChangeCurrentResult(() => adapter.search(query(/y/g)));
-    assert.ok((await adapter.replaceCurrentMatch("other")) === 0);
+    assert.equal(await adapter.replaceCurrentMatch("other"), 0);
     await adapter.scanPromise;
     assert.equal(document.cells[0].source, "x y y");
     assert.equal(adapter.getResultCount(), 2);
@@ -375,7 +375,7 @@ describe("snapshot notebook search", () => {
     ]);
     assert.equal(editors[1].getBuffer().getText(), "long tail");
     await adapter.scanPromise;
-    assert.ok(adapter.getResultCount() === 0);
+    assert.equal(adapter.getResultCount(), 0);
   });
 
   it("preserves full regex replacement context and zero-width matches", async () => {
@@ -394,7 +394,7 @@ describe("snapshot notebook search", () => {
     const first = adapter.search(query(/x/g));
     const second = adapter.search(query(/absent/g));
     await Promise.all([first, second]);
-    assert.ok(adapter.getResultCount() === 0);
+    assert.equal(adapter.getResultCount(), 0);
     assert.equal(adapter.isPending(), false);
   });
   it("cancels at the last cell before publication without partially updating models or buffers", async () => {
@@ -456,7 +456,7 @@ describe("snapshot notebook search", () => {
       },
     });
     assert.equal(events.at(-1), "error");
-    assert.ok(adapter.getResultCount() === 0);
+    assert.equal(adapter.getResultCount(), 0);
     assert.equal(adapter.isPending(), false);
   });
   it("denies model and structure mutation by observers throughout coordinated publication", async () => {

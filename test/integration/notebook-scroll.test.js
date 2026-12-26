@@ -33,20 +33,14 @@ describe("notebook editor scrolling", () => {
   it("keeps nearest requests still while the target is visible", () => {
     reveal(8, [0, 100]);
     assert.equal(container.scrollTo.mock.callCount(), 0);
-    assert.deepEqual(
-      lumine.scrollbars.reveal.mock.calls.map((call) => call.arguments),
-      [[container]],
-    );
+    assert.deepEqual(globalThis.callArgs(lumine.scrollbars.reveal), [[container]]);
   });
 
   it("reports handled previous-cell navigation at the first cell without moving it", (t) => {
     view.props.editor = { setActiveCell: t.mock.fn() };
     view.props.activeCellIndex = 0;
     view.focusPreviousCell();
-    assert.deepEqual(
-      lumine.scrollbars.reveal.mock.calls.map((call) => call.arguments),
-      [[container]],
-    );
+    assert.deepEqual(globalThis.callArgs(lumine.scrollbars.reveal), [[container]]);
     assert.equal(view.props.editor.setActiveCell.mock.callCount(), 0);
     assert.equal(container.scrollTo.mock.callCount(), 0);
   });
@@ -59,10 +53,9 @@ describe("notebook editor scrolling", () => {
 
   it("lands a downward navigation at the configured lower bound", () => {
     reveal(8, [0, 50]);
-    assert.deepEqual(
-      container.scrollTo.mock.calls.map((call) => call.arguments),
-      [[{ top: 170, behavior: "instant" }]],
-    );
+    assert.deepEqual(globalThis.callArgs(container.scrollTo), [
+      [{ top: 170, behavior: "instant" }],
+    ]);
   });
 
   it("keeps a target already inside the navigation zone still", () => {
@@ -72,36 +65,30 @@ describe("notebook editor scrolling", () => {
 
   it("uses the opposite landing edge for an inverted zone", () => {
     reveal(8, [50, 0]);
-    assert.deepEqual(
-      container.scrollTo.mock.calls.map((call) => call.arguments),
-      [[{ top: 260, behavior: "instant" }]],
-    );
+    assert.deepEqual(globalThis.callArgs(container.scrollTo), [
+      [{ top: 260, behavior: "instant" }],
+    ]);
   });
 
   it("uses the requested active end for ranges taller than the viewport", () => {
     reveal(1, [0, 100], 20, false);
-    assert.deepEqual(
-      container.scrollTo.mock.calls.map((call) => call.arguments),
-      [[{ top: 320, behavior: "instant" }]],
-    );
+    assert.deepEqual(globalThis.callArgs(container.scrollTo), [
+      [{ top: 320, behavior: "instant" }],
+    ]);
   });
 
   it("includes the editor's scroll margin when landing at the top", () => {
     editor.verticalScrollMargin = 1;
     reveal(0, [0, 100]);
-    assert.deepEqual(
-      container.scrollTo.mock.calls.map((call) => call.arguments),
-      [[{ top: 80, behavior: "instant" }]],
-    );
+    assert.deepEqual(globalThis.callArgs(container.scrollTo), [[{ top: 80, behavior: "instant" }]]);
   });
 
   it("reveals an editor row above an overflowing horizontal overlay", () => {
     view._scrollEndInset = 10;
     reveal(9, [0, 100]);
-    assert.deepEqual(
-      container.scrollTo.mock.calls.map((call) => call.arguments),
-      [[{ top: 110, behavior: "instant" }]],
-    );
+    assert.deepEqual(globalThis.callArgs(container.scrollTo), [
+      [{ top: 110, behavior: "instant" }],
+    ]);
   });
 
   it("reveals a whole cell above an overflowing horizontal overlay", () => {
@@ -110,10 +97,7 @@ describe("notebook editor scrolling", () => {
       getBoundingClientRect: () => ({ top: 160, bottom: 200 }),
     };
     view.scrollToCell(0);
-    assert.deepEqual(
-      container.scrollTo.mock.calls.map((call) => call.arguments),
-      [[{ top: 110, behavior: "smooth" }]],
-    );
+    assert.deepEqual(globalThis.callArgs(container.scrollTo), [[{ top: 110, behavior: "smooth" }]]);
   });
 
   it("uses the visible page height without compensating a gutter twice", () => {

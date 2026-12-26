@@ -393,10 +393,7 @@ describe("notebook cell drag and drop", () => {
     );
     assert.equal(notebook.editor.activeCellIndex, 2);
     assert.deepEqual(notebook.editor.view.getSelectedCells(), [2, 3]);
-    assert.deepEqual(
-      selectionChanged.mock.calls.map((call) => call.arguments),
-      [[[2, 3]]],
-    );
+    assert.deepEqual(globalThis.callArgs(selectionChanged), [[[2, 3]]]);
     subscription.dispose();
   });
 
@@ -636,7 +633,7 @@ describe("notebook cell drag and drop", () => {
     notebook.document.deleteCell(0);
 
     assert.equal(notebook.editor.view.getDraggingCell(), null);
-    assert.ok(notebook.editor.view.draggingCellIds.size === 0);
+    assert.equal(notebook.editor.view.draggingCellIds.size, 0);
     assert.equal(notebook.editor.view._autoScrollInterval, null);
     assert.equal(cellB.classList.contains("drop-above"), false);
     assert.equal(cellB.classList.contains("drop-below"), false);

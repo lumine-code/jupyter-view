@@ -77,7 +77,7 @@ describe("Notebook cell syntax in the worker", () => {
     assert.equal((await inspect()).start.row, 1);
     const mode = editor.getBuffer().getLanguageMode();
     await view.update({ ...view.props, notebookLanguage: "shell" });
-    assert.ok((await inspect()).start.row === 0);
+    assert.equal((await inspect()).start.row, 0);
     assert.equal(editor.getBuffer().getLanguageMode(), mode);
     assert.equal(view.cellMagic(), null);
     await view.update({ ...view.props, notebookLanguage: "python" });
@@ -88,11 +88,11 @@ describe("Notebook cell syntax in the worker", () => {
     const editor = mount("%%html\n<b>text</b>\n");
     await inspect();
     await view.update({ cell: { ...view.props.cell, type: "markdown" } });
-    assert.ok((await inspect()).start.row === 0);
+    assert.equal((await inspect()).start.row, 0);
     assert.equal(editor.isDestroyed(), true);
     await view.update({ cell: { ...view.props.cell, type: "code" } });
     assert.equal((await inspect()).start.row, 1);
     view.editor.setText("%%html");
-    assert.ok((await inspect()).children === 0);
+    assert.equal((await inspect()).children, 0);
   });
 });

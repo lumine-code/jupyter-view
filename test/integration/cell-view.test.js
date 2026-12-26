@@ -1,6 +1,5 @@
 const { describe, it, afterEach, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const etch = require("@lumine-code/etch");
 const CellView = require("../../lib/cell-view");
 
@@ -88,7 +87,7 @@ describe("cell view", () => {
     view.editor.scrollToCursorPosition({ mode: [25, 75] });
     assert.equal(notebookView.scrollToEditorRange.mock.callCount(), 1);
     const [index, editor, request] = notebookView.scrollToEditorRange.mock.calls.at(-1).arguments;
-    assert.ok(index === 0);
+    assert.equal(index, 0);
     assert.equal(editor, view.editor);
     assert.deepEqual(request.options.mode, [25, 75]);
     assert.deepEqual(request.screenRange.start.toArray(), [0, 3]);
@@ -231,7 +230,7 @@ describe("cell view", () => {
     try {
       view.update({ cell: makeCell({ source: "changed locally" }), cellSourceRevision: 1 });
       flush(view);
-      assert.ok(changes.length === 0);
+      assert.equal(changes.length, 0);
       assert.equal(view.editor.getText(), "changed locally");
       assert.equal(view._editorIsDirty, false);
     } finally {
@@ -321,9 +320,7 @@ describe("cell view", () => {
       // What the grammar selector does on confirm.
       lumine.grammars.assignGrammar(view.editor, jsonGrammar());
 
-      assert.ok(
-        onLanguageChange.mock.calls.some((call) => isDeepStrictEqual(call.arguments, ["json"])),
-      );
+      globalThis.assertCalledWith(onLanguageChange, "json");
       assert.equal(view.editor.getGrammar().scopeName, "source.json");
     });
 
@@ -339,9 +336,7 @@ describe("cell view", () => {
         lumine.grammars.grammarForScopeName("source.python"),
       );
 
-      assert.ok(
-        onLanguageChange.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [null])),
-      );
+      globalThis.assertCalledWith(onLanguageChange, null);
     });
 
     it("returns to the notebook grammar on Auto Detect", (t) => {
@@ -358,9 +353,7 @@ describe("cell view", () => {
       // What the grammar selector does on "Auto Detect".
       lumine.grammars.autoAssignLanguageMode(view.editor.getBuffer());
 
-      assert.ok(
-        onLanguageChange.mock.calls.some((call) => isDeepStrictEqual(call.arguments, [null])),
-      );
+      globalThis.assertCalledWith(onLanguageChange, null);
       assert.equal(view.editor.getGrammar().scopeName, "source.python");
     });
 

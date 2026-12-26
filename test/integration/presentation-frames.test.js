@@ -22,18 +22,12 @@ describe("Notebook presentation frames", () => {
     frames.request(callback);
     element.ownerDocument = { defaultView: second };
     frames.didAttachToWindow();
-    assert.deepEqual(
-      first.cancelAnimationFrame.mock.calls.map((call) => call.arguments),
-      [[1]],
-    );
+    assert.deepEqual(globalThis.callArgs(first.cancelAnimationFrame), [[1]]);
     assert.equal(second.callbacks.length, 1);
     first.callbacks[0](10000);
     assert.equal(callback.mock.callCount(), 0);
     second.callbacks[0](42);
-    assert.deepEqual(
-      callback.mock.calls.map((call) => call.arguments),
-      [[42]],
-    );
+    assert.deepEqual(globalThis.callArgs(callback), [[42]]);
     frames.destroy();
   });
 
@@ -47,10 +41,7 @@ describe("Notebook presentation frames", () => {
     element.ownerDocument = { defaultView: second };
     frames.didAttachToWindow();
     frames.cancel(request);
-    assert.deepEqual(
-      second.cancelAnimationFrame.mock.calls.map((call) => call.arguments),
-      [[1]],
-    );
+    assert.deepEqual(globalThis.callArgs(second.cancelAnimationFrame), [[1]]);
     second.callbacks[0](42);
     assert.equal(callback.mock.callCount(), 0);
     frames.destroy();
@@ -69,7 +60,7 @@ describe("Notebook presentation frames", () => {
       ["scroll", 31],
       ["reveal", 31],
     ]);
-    assert.ok(frames.pending.size === 0);
+    assert.equal(frames.pending.size, 0);
     frames.destroy();
   });
 
@@ -100,7 +91,7 @@ describe("Notebook presentation frames", () => {
       () => frames.request(() => {}, cancel),
       (error) => error instanceof Error && error.message === "window closed",
     );
-    assert.ok(frames.pending.size === 0);
+    assert.equal(frames.pending.size, 0);
     frames.destroy();
     assert.equal(cancel.mock.callCount(), 1);
   });

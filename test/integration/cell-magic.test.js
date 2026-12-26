@@ -120,7 +120,7 @@ describe("notebook cell magic syntax", () => {
 
     view.update({ cell: { ...view.props.cell, source: editor.getText() }, cellSourceRevision: 1 });
     await settle(editor);
-    if (parse) assert.ok(parse.mock.callCount() === 0);
+    if (parse) assert.equal(parse.mock.callCount(), 0);
     assert.equal(editor.getBuffer().getSyntaxSnapshotToken(), token);
 
     view.update({
@@ -138,7 +138,7 @@ describe("notebook cell magic syntax", () => {
         .forEach((layer, index) => assert.equal(layer, inlineLayers[index]));
     if (parse) {
       assert.ok(parse.mock.callCount() > 0);
-      parse.mock.calls.map((call) => call.arguments).forEach((args) => assert.ok(args[1]));
+      globalThis.callArgs(parse).forEach((args) => assert.ok(args[1]));
     }
     assert.equal(editor.getText(), "%%markdown\n# Title\nparagraph Test\n");
   });
@@ -153,7 +153,7 @@ describe("notebook cell magic syntax", () => {
     editor.setText("value = 1\n");
     await settle(editor);
     assert.equal(editor.getGrammar().scopeName, "source.python");
-    assert.ok((await inspect(editor)).start.row === 0);
+    assert.equal((await inspect(editor)).start.row, 0);
     assert.equal(view._magicDecoration, null);
   });
 
@@ -176,7 +176,7 @@ describe("notebook cell magic syntax", () => {
     const editor = mount("%%bash");
     await settle(editor);
     assert.equal((await inspect(editor)).hasError, false);
-    assert.ok((await inspect(editor)).children === 0);
+    assert.equal((await inspect(editor)).children, 0);
     editor.setText("%%custom\nopaque content\n");
     await settle(editor);
     assert.equal(editor.getGrammar().scopeName, "text.plain");
@@ -235,6 +235,6 @@ describe("notebook cell magic syntax", () => {
     view.update({ cell: view.props.cell });
     await settle(editor);
     assert.equal(view.cellMagic(), null);
-    assert.ok((await inspect(editor)).start.row === 0);
+    assert.equal((await inspect(editor)).start.row, 0);
   });
 });

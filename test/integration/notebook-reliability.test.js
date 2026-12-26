@@ -116,7 +116,7 @@ describe("notebook persistence and ownership", () => {
     assert.equal(document.getCell(1).attachments["image.png"]["image/png"], "original-pixels");
     assert.equal(await editor.save(), true);
     const saved = JSON.parse(fs.readFileSync(document.filePath, "utf8"));
-    assert.ok(saved.nbformat_minor === 0);
+    assert.equal(saved.nbformat_minor, 0);
     assert.deepEqual(saved.cells[1].attachments, notebook("markdown").cells[0].attachments);
   });
 
@@ -150,9 +150,7 @@ describe("notebook persistence and ownership", () => {
     pending[1].release();
     const secondSaved = await second;
     if (!secondSaved)
-      throw new Error(
-        `Second save failed: ${JSON.stringify(errors.mock.calls.map((call) => call.arguments))}`,
-      );
+      throw new Error(`Second save failed: ${JSON.stringify(globalThis.callArgs(errors))}`);
     assert.equal(secondSaved, true);
     assert.deepEqual(JSON.parse(fs.readFileSync(document.filePath, "utf8")).cells[0].source, [
       "second",
@@ -216,7 +214,7 @@ describe("notebook persistence and ownership", () => {
     registries.push(registry);
     await assert.rejects(registry.getOrCreateDocument(filePath));
     assert.deepEqual(registry.getDocuments(), []);
-    assert.ok(registry._loadingPromisesById.size === 0);
+    assert.equal(registry._loadingPromisesById.size, 0);
     assert.equal(fs.readFileSync(filePath, "utf8"), "broken content");
   });
 
@@ -405,7 +403,7 @@ describe("notebook persistence and ownership", () => {
     }
     assert.equal(reads, 1000);
     document.moveCell(999, 0);
-    assert.ok(document.getCellIndexById("cell-999") === 0);
+    assert.equal(document.getCellIndexById("cell-999"), 0);
     assert.equal(document.getCellIndexById("cell-0"), 1);
     assert.ok(reads < 2100);
   });

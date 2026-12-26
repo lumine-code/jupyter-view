@@ -99,10 +99,10 @@ describe("notebook lifecycle under repeated use", () => {
         editors.delete(editor);
       };
       const closeRegistry = (registry) => {
-        assert.ok(registry.documents.size === 0);
-        assert.ok(registry.documentsById.size === 0);
-        assert.ok(registry._loadingPromisesById.size === 0);
-        assert.ok(registry._pendingViews.size === 0);
+        assert.equal(registry.documents.size, 0);
+        assert.equal(registry.documentsById.size, 0);
+        assert.equal(registry._loadingPromisesById.size, 0);
+        assert.equal(registry._pendingViews.size, 0);
         registry.destroy();
         registries.delete(registry);
       };
@@ -217,7 +217,7 @@ describe("notebook lifecycle under repeated use", () => {
           await pendingRender;
           await frame();
           await lumine.fileWatchClient.settlePendingTeardown();
-          assert.ok(outputSubscriptions.size === 0, `cycle ${cycle}`);
+          assert.equal(outputSubscriptions.size, 0, `cycle ${cycle}`);
           for (const [linter, baseline] of linterBaselines) {
             assert.equal(linter.editors.size, baseline, `cycle ${cycle}`);
           }

@@ -63,12 +63,12 @@ describe("notebook horizontal overlay clearance", () => {
     it(`stops a cell reveal before its first frame at the top with smooth scrolling ${smooth}`, async () => {
       lumine.config.set("editor.smoothScrolling", smooth);
       await mount();
-      assert.ok(container.scrollTop === 0);
+      assert.equal(container.scrollTop, 0);
       view.scrollToCell(7);
       view.pageScroller.scroll(null, -1);
       await view.pageScroller.finished;
       await settle();
-      assert.ok(container.scrollTop === 0);
+      assert.equal(container.scrollTop, 0);
     });
 
     it(`takes over a native cell reveal with smooth scrolling ${smooth}`, async () => {
@@ -141,7 +141,7 @@ describe("notebook horizontal overlay clearance", () => {
     );
     for (const cell of view.cellViews.values()) cell.element.style.width = "900px";
     await settle((geometry) => geometry.canScrollHorizontally);
-    assert.ok(view._scrollEndInset === 0);
+    assert.equal(view._scrollEndInset, 0);
     assert.equal(
       parseFloat(getComputedStyle(container).paddingBottom),
       container.clientHeight - 50,

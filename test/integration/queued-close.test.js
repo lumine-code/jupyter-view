@@ -32,7 +32,7 @@ describe("queued notebook renders after closing", () => {
       view.destroy();
       await pendingRender;
       await new Promise((resolve) => requestAnimationFrame(resolve));
-      assert.ok(subscriptions.size === 0);
+      assert.equal(subscriptions.size, 0);
     } finally {
       outputRenderer.onDidChange = originalSubscribe;
       for (const subscription of [...subscriptions]) subscription.dispose();

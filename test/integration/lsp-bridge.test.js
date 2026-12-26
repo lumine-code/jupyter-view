@@ -1,6 +1,5 @@
 const { describe, afterEach, it, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
-const { isDeepStrictEqual } = require("node:util");
 const { Emitter } = require("lumine");
 const { LspBridgeManager } = require("../../lib/lsp-bridge");
 const main = require("../../lib/main");
@@ -119,7 +118,7 @@ describe("the language-server bridge", () => {
     const ide = fakeIde();
     t.mock.method(lumine.notifications, "addWarning", () => {});
     manager = new LspBridgeManager(ide, fakeHost(t, [document]));
-    assert.ok(ide.opened.length === 0);
+    assert.equal(ide.opened.length, 0);
     assert.equal(source.toString.mock.callCount(), 0);
     document.cells = [{ id: "large", type: "code", source: "😀\r\n" }];
     document.emitter.emit("did-change", { affectsSource: true });
@@ -247,10 +246,7 @@ describe("the language-server bridge", () => {
     assert.equal(editorForCell("note"), null);
     assert.equal(editorForCell("missing"), null);
     assert.equal(editorForCell("code"), editor);
-    assert.deepEqual(
-      getCellEditor.mock.calls.map((call) => call.arguments),
-      [[2]],
-    );
+    assert.deepEqual(globalThis.callArgs(getCellEditor), [[2]]);
     assert.equal(revealCell.mock.callCount(), 0);
   });
 
@@ -389,10 +385,7 @@ describe("the language-server bridge", () => {
     await flushFrame();
     events.emit("did-change-editors");
     await flushFrame();
-    assert.deepEqual(
-      host.requestNotebookLint.mock.calls.map((call) => call.arguments),
-      [[document]],
-    );
+    assert.deepEqual(globalThis.callArgs(host.requestNotebookLint), [[document]]);
   });
 
   it("borrows a sibling's grammar scope for a cell whose editor is not built", (t) => {
@@ -455,14 +448,8 @@ describe("the notebook lint service consumption", () => {
     const oldLease = owner.consumeLinterLint(older);
     const linting = owner.requestNotebookLint(document);
     const { signal } = older.lintEditor.mock.calls.at(-1).arguments[1];
-    assert.deepEqual(
-      currentEditors.mock.calls.map((call) => call.arguments),
-      [[document]],
-    );
-    assert.deepEqual(
-      older.lintEditor.mock.calls.map((call) => call.arguments),
-      [[backingEditor, { signal }]],
-    );
+    assert.deepEqual(globalThis.callArgs(currentEditors), [[document]]);
+    assert.deepEqual(globalThis.callArgs(older.lintEditor), [[backingEditor, { signal }]]);
 
     const currentLease = owner.consumeLinterLint(replacement);
     assert.equal(signal.aborted, true);
@@ -560,16 +547,7 @@ describe("the ide service consumption", () => {
       { initialLine: 3, initialColumn: 1 },
     );
 
-    assert.ok(
-      main.openNotebook.mock.calls.some((call) =>
-        isDeepStrictEqual(call.arguments, ["C:\\proj\\nb.ipynb"]),
-      ),
-    );
-    assert.ok(
-      ((calls, expected) => calls.some((call) => isDeepStrictEqual(call.arguments, expected)))(
-        item.revealCell.mock.calls,
-        [1, { row: 3, column: 1 }],
-      ),
-    );
+    globalThis.assertCalledWith(main.openNotebook, "C:\\proj\\nb.ipynb");
+    globalThis.assertCalledWith(item.revealCell, 1, { row: 3, column: 1 });
   });
 });
