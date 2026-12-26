@@ -1,0 +1,274 @@
+const { describe, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const etch = require("@lumine-code/etch");
+const NotebookView = require("../../lib/notebook-view");
+
+// The view kept its own map of cell views and compared the container's children
+// against the expected order to decide whether to rebuild the list by hand.
+// Etch keys the cells by id, so it moves them instead — which is what keeps a
+// cell's TextEditor alive across a reorder. These specs pin that, plus the
+// toolbar state that used to be patched imperatively.
+
+const flush = (view) => etch.updateSync(view);
+
+function cell(id, overrides = {}) {
+  return { id, type: "code", source: `# ${id}`, outputs: [], status: "idle", ...overrides };
+}
+
+function mount(cells, props = {}) {
+  const view = new NotebookView({ cells, activeCellIndex: 0, editor: null, ...props });
+  flush(view);
+  return view;
+}
+
+describe("notebook view", () => {
+  let view;
+
+  afterEach(() => {
+    view?.destroy();
+    view = null;
+  });
+
+  const cellElements = () => [...view.element.querySelectorAll(".jupyter-cell")];
+
+  it("checks focus in its detached document after a deferred focus-out", async (t) => {
+    globalThis.attachToDOM(lumine.workspace.getElement());
+    view = mount([cell("focus")]);
+    const item = { element: view.element, getTitle: () => "Notebook focus", canCopy: () => false };
+    await lumine.workspace.open(item);
+    const extra = await lumine.workspace.detachItem(item);
+    try {
+      const editor = view.cellViews.get("focus").editorElement;
+      editor.focus();
+      view.setMode("edit");
+      view._skipFocusModeChange = view._mouseButtonDown = false;
+      const hide = t.mock.method(view, "_hideSelectionClasses", () => {});
+      const frames = [];
+      t.mock.method(extra.getDOMWindow(), "requestAnimationFrame", (callback) =>
+        frames.push(callback),
+      );
+      t.mock.method(extra.getDOMWindow(), "cancelAnimationFrame", () => {});
+      view.handleFocusOut();
+      assert.equal(frames.length, 1);
+      frames[0]();
+      assert.equal(hide.mock.callCount(), 0);
+      assert.equal(view.getMode(), "edit");
+    } finally {
+      view.destroy();
+      view = null;
+      await lumine.workspace.discardEditorWindows();
+    }
+  });
+
+  it("scrolls a notebook on its detached window's frames", async (t) => {
+    globalThis.attachToDOM(lumine.workspace.getElement());
+    view = mount([]);
+    view.element.style.height = "400px";
+    const container = view.cellsContainer;
+    Object.assign(container.style, { height: "200px", overflow: "auto" });
+    const content = document.createElement("div");
+    content.style.height = "2000px";
+    container.appendChild(content);
+    const item = { element: view.element, getTitle: () => "Notebook frames", canCopy: () => false };
+    await lumine.workspace.open(item);
+    const extra = await lumine.workspace.detachItem(item);
+    try {
+      const frames = [];
+      t.mock.method(extra.getDOMWindow(), "requestAnimationFrame", (callback) =>
+        frames.push(callback),
+      );
+      t.mock.method(extra.getDOMWindow(), "cancelAnimationFrame", () => {});
+      const before = container.scrollTop;
+      const owner = extra.getDOMWindow();
+      t.mock.method(
+        owner,
+        "matchMedia",
+        (
+          (value) => () =>
+            value
+        )({ matches: false }),
+      );
+      view.pageScroller.scroll(null, 1);
+      assert.equal(frames.length, 1);
+      frames.shift()(owner.performance.now() + 16);
+      assert.ok(container.scrollTop > before);
+      assert.ok(container.scrollTop < before + 200);
+    } finally {
+      view.destroy();
+      view = null;
+      await lumine.workspace.discardEditorWindows();
+    }
+  });
+
+  it("renders one cell per notebook cell, in order", () => {
+    view = mount([cell("a"), cell("b"), cell("c")]);
+
+    assert.equal(cellElements().length, 3);
+    assert.deepEqual(
+      cellElements().map((c) => c.getAttribute("data-cell-id")),
+      ["a", "b", "c"],
+    );
+  });
+
+  it("keeps a cell's editor across a reorder", () => {
+    view = mount([cell("a"), cell("b")]);
+    const editorA = view.cellViews.get("a").editor;
+    const elementA = cellElements()[0];
+
+    view.update({ cells: [cell("b"), cell("a")] });
+    flush(view);
+
+    assert.deepEqual(
+      cellElements().map((c) => c.getAttribute("data-cell-id")),
+      ["b", "a"],
+    );
+    // The same view, the same editor, moved rather than rebuilt.
+    assert.equal(view.cellViews.get("a").editor, editorA);
+    assert.equal(cellElements()[1], elementA);
+  });
+
+  it("adds and removes cells without disturbing the rest", () => {
+    view = mount([cell("a"), cell("b")]);
+    const editorB = view.cellViews.get("b").editor;
+
+    view.update({ cells: [cell("a"), cell("x"), cell("b")] });
+    flush(view);
+    assert.deepEqual(
+      cellElements().map((c) => c.getAttribute("data-cell-id")),
+      ["a", "x", "b"],
+    );
+    assert.equal(view.cellViews.get("b").editor, editorB);
+
+    view.update({ cells: [cell("b")] });
+    flush(view);
+    assert.deepEqual(
+      cellElements().map((c) => c.getAttribute("data-cell-id")),
+      ["b"],
+    );
+  });
+
+  it("renders the toolbar", () => {
+    view = mount([cell("a")]);
+
+    assert.equal(view.element.querySelectorAll(".jupyter-notebook-toolbar .btn").length, 13);
+    assert.ok(view.element.querySelector(".cell-type-select[role=combobox]"));
+    assert.equal(view.element.querySelector("select"), null);
+  });
+
+  it("shows the active cell's type in the dropdown", () => {
+    view = mount([cell("a"), cell("b", { type: "markdown" })]);
+    assert.equal(view.refs.cellTypeSelect.controller.value, "code");
+
+    view.update({ activeCellIndex: 1 });
+    flush(view);
+
+    assert.equal(view.refs.cellTypeSelect.controller.value, "markdown");
+  });
+
+  it("reflects the mode in its class and its indicator", () => {
+    view = mount([cell("a")]);
+    assert.equal(view.element.classList.contains("command-mode"), true);
+    assert.equal(view.element.querySelector(".mode-indicator").textContent, "Command");
+
+    view.setMode("edit");
+
+    // The keymap selectors read this class, so it must be current immediately.
+    assert.equal(view.element.classList.contains("edit-mode"), true);
+    assert.equal(view.element.querySelector(".mode-indicator").textContent, "Edit");
+  });
+
+  it("marks the selected cells", () => {
+    view = mount([cell("a"), cell("b"), cell("c")]);
+
+    view.selectedCells = new Set([1]);
+    flush(view);
+
+    const selected = view.element.querySelectorAll(".jupyter-cell.selected");
+    assert.equal(selected.length, 1);
+    assert.equal(selected[0].getAttribute("data-cell-id"), "b");
+  });
+
+  it("keeps rendered markdown color stable between cell and background clicks", async () => {
+    Promise.resolve();
+    lumine.hooks.trigger("core:loaded-shell-environment");
+    await lumine.packages.activatePackage("jupyter-view");
+
+    const host = document.createElement("div");
+    host.className = "jupyter-view";
+    host.style.setProperty("--syntax-text-color", "rgb(12, 34, 56)");
+    host.style.setProperty("--text-color", "rgb(180, 190, 200)");
+    const themeRule = document.createElement("style");
+    themeRule.textContent = ".selected { color: rgb(210, 20, 30); }";
+    document.head.appendChild(themeRule);
+    globalThis.attachToDOM(host);
+
+    try {
+      view = mount([cell("a", { type: "markdown", source: "# Head" })]);
+      host.appendChild(view.element);
+      const cellElement = view.cellViews.get("a").element;
+      const heading = cellElement.querySelector("h1");
+
+      cellElement
+        .querySelector(".cell-gutter")
+        .dispatchEvent(new MouseEvent("click", { bubbles: true, cancelable: true }));
+      assert.equal(view.getMode(), "command");
+      assert.equal(cellElement.classList.contains("active"), true);
+      assert.equal(cellElement.classList.contains("selected"), true);
+      const selectedColor = getComputedStyle(heading).color;
+
+      view.cellsContainer.dispatchEvent(
+        new MouseEvent("click", { bubbles: true, cancelable: true }),
+      );
+      assert.equal(view.getMode(), "command");
+      assert.equal(cellElement.classList.contains("active"), true);
+      assert.equal(cellElement.classList.contains("selected"), false);
+      assert.equal(selectedColor, "rgb(12, 34, 56)");
+      assert.equal(getComputedStyle(heading).color, selectedColor);
+    } finally {
+      themeRule.remove();
+      host.remove();
+    }
+  });
+
+  it("exposes its cell views by id", () => {
+    view = mount([cell("a"), cell("b")]);
+
+    assert.deepEqual([...view.cellViews.keys()].sort(), ["a", "b"]);
+    assert.equal(view.cellViews.get("a").props.cell.id, "a");
+  });
+
+  it("defers offscreen editors and output in large notebooks until the viewport needs them", async () => {
+    view = mount(
+      Array.from({ length: 100 }, (_, i) =>
+        cell(String(i), {
+          source: "x\n".repeat(64),
+          outputs: [{ output_type: "stream", name: "stdout", text: `Output ${i}` }],
+        }),
+      ),
+    );
+    const container = view.cellsContainer;
+    container.style.cssText = "position: relative; overflow: auto; height: 200px; width: 400px";
+    globalThis.attachToDOM(view.element);
+    const active = view.getCellView("0");
+    const offscreen = view.getCellView("90");
+    assert.notEqual(active.editor, null);
+    assert.equal(offscreen.editor, null);
+    assert.equal(offscreen.outputView, null);
+
+    container.scrollTop = offscreen.element.offsetTop;
+    await globalThis.conditionPromise(() => Boolean(offscreen.editor));
+    assert.ok(offscreen.outputView.element.textContent.includes("Output 90"));
+    view.setActiveCellIndex(99);
+    assert.notEqual(view.getCellView("99").editor, null);
+  });
+
+  it("destroys its cell views with itself", () => {
+    view = mount([cell("a")]);
+    const editor = view.cellViews.get("a").editor;
+
+    view.destroy();
+    view = null;
+
+    assert.equal(editor.isDestroyed(), true);
+  });
+});

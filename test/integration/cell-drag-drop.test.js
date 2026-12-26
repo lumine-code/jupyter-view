@@ -1,0 +1,658 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const NotebookDocument = require("../../lib/notebook-document");
+const JupyterNotebookEditor = require("../../lib/jupyter-notebook-editor");
+const { cellDragTypeForDocument, readCellDrag } = require("../../lib/cell-drag");
+
+class TestDataTransfer {
+  constructor() {
+    this.data = new Map();
+    this.files = [];
+    this.items = [];
+    this.dropEffect = "none";
+    this.effectAllowed = "all";
+    this.mode = "readwrite";
+  }
+
+  get types() {
+    return [...this.data.keys()];
+  }
+
+  setData(type, value) {
+    if (this.mode === "readwrite") this.data.set(type, value);
+  }
+
+  getData(type) {
+    return this.mode === "protected" ? "" : this.data.get(type) || "";
+  }
+}
+
+function dragEvent(type, target, dataTransfer, { y = 75, relatedTarget = null } = {}) {
+  const event = new CustomEvent(type, { bubbles: true, cancelable: true });
+  Object.defineProperties(event, {
+    dataTransfer: { value: dataTransfer },
+    clientX: { value: 50 },
+    clientY: { value: y },
+    relatedTarget: { value: relatedTarget },
+  });
+  target.dispatchEvent(event);
+  return event;
+}
+
+function notebookData(ids) {
+  return {
+    nbformat: 4,
+    nbformat_minor: 5,
+    metadata: {
+      kernelspec: { name: "python3", display_name: "Python 3", language: "python" },
+      language_info: { name: "python" },
+    },
+    cells: ids.map((id) => ({
+      cell_type: "code",
+      id,
+      metadata: {},
+      source: [`# ${id}`],
+      execution_count: null,
+      outputs: [],
+    })),
+  };
+}
+
+describe("notebook cell drag and drop", () => {
+  let workspaceElement;
+  let notebooks;
+  let documentDragOver;
+
+  beforeEach((t) => {
+    workspaceElement = lumine.workspace.getElement();
+    globalThis.attachToDOM(workspaceElement);
+    notebooks = [];
+    documentDragOver = t.mock.fn((event) => (event.dataTransfer.dropEffect = "none"));
+    document.addEventListener("dragover", documentDragOver);
+  });
+
+  afterEach(() => {
+    document.removeEventListener("dragover", documentDragOver);
+    for (const { document: document_, editor } of notebooks) {
+      if (!editor._destroyed) editor.destroy();
+      if (document_.refCount <= 0) document_.destroy();
+    }
+  });
+
+  async function buildNotebook(ids) {
+    const document_ = new NotebookDocument(null);
+    await document_.initializeFromData(notebookData(ids));
+    const editor = new JupyterNotebookEditor(document_);
+    await editor._sourceEditorSetupPromise;
+    workspaceElement.appendChild(editor._containerElement);
+    const notebook = { document: document_, editor };
+    notebooks.push(notebook);
+    return notebook;
+  }
+
+  function cellElement(editor, cellId) {
+    return editor.view.cellViews.get(cellId).element;
+  }
+
+  function startDrag(notebook, cellId) {
+    const dataTransfer = new TestDataTransfer();
+    const gutter = cellElement(notebook.editor, cellId).querySelector(".cell-gutter");
+    dragEvent("dragstart", gutter, dataTransfer);
+    return dataTransfer;
+  }
+
+  function dropBelow(t, notebook, cellId, dataTransfer) {
+    const target = cellElement(notebook.editor, cellId);
+    t.mock.method(
+      target,
+      "getBoundingClientRect",
+      (
+        (value) => () =>
+          value
+      )({
+        left: 0,
+        top: 0,
+        right: 100,
+        bottom: 100,
+        width: 100,
+        height: 100,
+      }),
+    );
+    dataTransfer.mode = "protected";
+    const dragOver = dragEvent("dragover", target, dataTransfer);
+    dataTransfer.mode = "readonly";
+    const drop = dragEvent("drop", target, dataTransfer);
+    return { dragOver, drop };
+  }
+
+  it("keeps an accepted dragover away from the document fallback", async (t) => {
+    const notebook = await buildNotebook(["a", "b"]);
+    const dataTransfer = startDrag(notebook, "a");
+    const payload = readCellDrag(dataTransfer);
+
+    assert.deepEqual(payload, {
+      sourceDocumentId: notebook.document.id,
+      primaryCellId: "a",
+      cellIds: ["a"],
+    });
+
+    const target = cellElement(notebook.editor, "b");
+    t.mock.method(
+      target,
+      "getBoundingClientRect",
+      (
+        (value) => () =>
+          value
+      )({
+        left: 0,
+        top: 0,
+        right: 100,
+        bottom: 100,
+        width: 100,
+        height: 100,
+      }),
+    );
+    dataTransfer.mode = "protected";
+    const event = dragEvent("dragover", target, dataTransfer);
+
+    assert.equal(event.defaultPrevented, true);
+    assert.equal(documentDragOver.mock.callCount(), 0);
+    assert.equal(dataTransfer.dropEffect, "move");
+  });
+
+  it("keeps the move accepted through a gap and drops at that boundary", async (t) => {
+    const notebook = await buildNotebook(["a", "b", "c"]);
+    const cellA = cellElement(notebook.editor, "a");
+    const cellB = cellElement(notebook.editor, "b");
+    t.mock.method(
+      cellA,
+      "getBoundingClientRect",
+      (
+        (value) => () =>
+          value
+      )({
+        left: 0,
+        top: 0,
+        right: 100,
+        bottom: 100,
+        width: 100,
+        height: 100,
+      }),
+    );
+    t.mock.method(
+      cellB,
+      "getBoundingClientRect",
+      (
+        (value) => () =>
+          value
+      )({
+        left: 0,
+        top: 110,
+        right: 100,
+        bottom: 210,
+        width: 100,
+        height: 100,
+      }),
+    );
+    const dataTransfer = startDrag(notebook, "c");
+    dataTransfer.mode = "protected";
+
+    dataTransfer.dropEffect = "none";
+    const dragEnter = dragEvent("dragenter", notebook.editor.view.cellsContainer, dataTransfer, {
+      y: 105,
+    });
+    assert.equal(dragEnter.defaultPrevented, true);
+    assert.equal(dataTransfer.dropEffect, "move");
+
+    t.mock.method(
+      document,
+      "elementFromPoint",
+      (
+        (value) => () =>
+          value
+      )(notebook.editor.view.cellsContainer),
+    );
+    dataTransfer.dropEffect = "none";
+    dragEvent("dragleave", cellA, dataTransfer, {
+      y: 105,
+      // Chromium may report this as null even while crossing descendants.
+      relatedTarget: null,
+    });
+    assert.equal(dataTransfer.dropEffect, "move");
+    await new Promise((resolve) => requestAnimationFrame(resolve));
+    assert.equal(cellB.classList.contains("drop-above"), true);
+
+    dataTransfer.dropEffect = "none";
+    const dragOver = dragEvent("dragover", notebook.editor.view.cellsContainer, dataTransfer, {
+      y: 105,
+    });
+    assert.equal(dragOver.defaultPrevented, true);
+    assert.equal(documentDragOver.mock.callCount(), 0);
+    assert.equal(dataTransfer.dropEffect, "move");
+    assert.equal(cellB.classList.contains("drop-above"), true);
+
+    dataTransfer.mode = "readonly";
+    const drop = dragEvent("drop", notebook.editor.view.cellsContainer, dataTransfer, { y: 105 });
+    assert.equal(drop.defaultPrevented, true);
+    assert.deepEqual(
+      notebook.document.cells.map((cell) => cell.id),
+      ["a", "c", "b"],
+    );
+  });
+
+  it("uses one canonical marker for both sides of an interior boundary", async (t) => {
+    const notebook = await buildNotebook(["a", "b", "c"]);
+    const cellA = cellElement(notebook.editor, "a");
+    const cellB = cellElement(notebook.editor, "b");
+    t.mock.method(
+      cellA,
+      "getBoundingClientRect",
+      (
+        (value) => () =>
+          value
+      )({
+        left: 0,
+        top: 0,
+        right: 100,
+        bottom: 100,
+        width: 100,
+        height: 100,
+      }),
+    );
+    t.mock.method(
+      cellB,
+      "getBoundingClientRect",
+      (
+        (value) => () =>
+          value
+      )({
+        left: 0,
+        top: 110,
+        right: 100,
+        bottom: 210,
+        width: 100,
+        height: 100,
+      }),
+    );
+    const dataTransfer = startDrag(notebook, "c");
+    dataTransfer.mode = "protected";
+
+    dragEvent("dragover", cellA, dataTransfer, { y: 75 });
+    assert.equal(cellA.classList.contains("drop-below"), false);
+    assert.equal(cellB.classList.contains("drop-above"), true);
+
+    dragEvent("dragover", notebook.editor.view.cellsContainer, dataTransfer, { y: 105 });
+    assert.equal(cellA.classList.contains("drop-below"), false);
+    assert.equal(cellB.classList.contains("drop-above"), true);
+  });
+
+  it("gives one boundary the same drop semantics from either side", async (t) => {
+    const throughCell = await buildNotebook(["a", "b", "c", "d"]);
+    throughCell.editor.view.selectedCells = new Set([0, 2]);
+    const cellTransfer = startDrag(throughCell, "a");
+    const cellA = cellElement(throughCell.editor, "a");
+    t.mock.method(
+      cellA,
+      "getBoundingClientRect",
+      (
+        (value) => () =>
+          value
+      )({
+        left: 0,
+        top: 0,
+        right: 100,
+        bottom: 100,
+        width: 100,
+        height: 100,
+      }),
+    );
+    cellTransfer.mode = "readonly";
+    dragEvent("drop", cellA, cellTransfer, { y: 75 });
+
+    const throughGap = await buildNotebook(["a", "b", "c", "d"]);
+    throughGap.editor.view.selectedCells = new Set([0, 2]);
+    const gapTransfer = startDrag(throughGap, "a");
+    const gapA = cellElement(throughGap.editor, "a");
+    const gapB = cellElement(throughGap.editor, "b");
+    t.mock.method(
+      gapA,
+      "getBoundingClientRect",
+      (
+        (value) => () =>
+          value
+      )({
+        left: 0,
+        top: 0,
+        right: 100,
+        bottom: 100,
+        width: 100,
+        height: 100,
+      }),
+    );
+    t.mock.method(
+      gapB,
+      "getBoundingClientRect",
+      (
+        (value) => () =>
+          value
+      )({
+        left: 0,
+        top: 110,
+        right: 100,
+        bottom: 210,
+        width: 100,
+        height: 100,
+      }),
+    );
+    gapTransfer.mode = "readonly";
+    dragEvent("drop", throughGap.editor.view.cellsContainer, gapTransfer, { y: 105 });
+
+    assert.deepEqual(
+      throughCell.document.cells.map((cell) => cell.id),
+      ["a", "c", "b", "d"],
+    );
+    assert.deepEqual(
+      throughGap.document.cells.map((cell) => cell.id),
+      ["a", "c", "b", "d"],
+    );
+  });
+
+  it("moves a cell using stable ids from the drag payload", async (t) => {
+    const notebook = await buildNotebook(["a", "b", "c"]);
+    const dataTransfer = startDrag(notebook, "a");
+
+    const { drop } = dropBelow(t, notebook, "b", dataTransfer);
+
+    assert.equal(drop.defaultPrevented, true);
+    assert.deepEqual(
+      notebook.document.cells.map((cell) => cell.id),
+      ["b", "a", "c"],
+    );
+    assert.equal(notebook.editor.activeCellIndex, 1);
+    assert.deepEqual(notebook.editor.view.getSelectedCells(), [1]);
+  });
+
+  it("moves multiple selected cells without changing their order", async (t) => {
+    const notebook = await buildNotebook(["a", "b", "c", "d"]);
+    notebook.editor.view.selectedCells = new Set([0, 1]);
+    const dataTransfer = startDrag(notebook, "a");
+
+    assert.deepEqual(readCellDrag(dataTransfer), {
+      sourceDocumentId: notebook.document.id,
+      primaryCellId: "a",
+      cellIds: ["a", "b"],
+    });
+    const selectionChanged = t.mock.fn();
+    const subscription = notebook.editor.view.onDidChangeSelection(selectionChanged);
+
+    dropBelow(t, notebook, "d", dataTransfer);
+
+    assert.deepEqual(
+      notebook.document.cells.map((cell) => cell.id),
+      ["c", "d", "a", "b"],
+    );
+    assert.equal(notebook.editor.activeCellIndex, 2);
+    assert.deepEqual(notebook.editor.view.getSelectedCells(), [2, 3]);
+    assert.deepEqual(
+      selectionChanged.mock.calls.map((call) => call.arguments),
+      [[[2, 3]]],
+    );
+    subscription.dispose();
+  });
+
+  it("preserves a noncontiguous selection and activates the dragged primary cell", async (t) => {
+    const notebook = await buildNotebook(["a", "b", "c", "d", "e"]);
+    notebook.editor.view.selectedCells = new Set([0, 2]);
+    notebook.editor.setActiveCell(4);
+    const dataTransfer = startDrag(notebook, "c");
+
+    assert.deepEqual(readCellDrag(dataTransfer), {
+      sourceDocumentId: notebook.document.id,
+      primaryCellId: "c",
+      cellIds: ["a", "c"],
+    });
+
+    dropBelow(t, notebook, "d", dataTransfer);
+
+    assert.deepEqual(
+      notebook.document.cells.map((cell) => cell.id),
+      ["b", "d", "a", "c", "e"],
+    );
+    assert.equal(notebook.editor.activeCellIndex, 3);
+    assert.deepEqual(notebook.editor.view.getSelectedCells(), [2, 3]);
+  });
+
+  it("resolves dragged and target cell ids again when structure changes mid-drag", async (t) => {
+    const notebook = await buildNotebook(["a", "b", "c", "d"]);
+    const dataTransfer = startDrag(notebook, "a");
+
+    const inserted = notebook.document.insertCell(0, "code");
+    dropBelow(t, notebook, "c", dataTransfer);
+
+    assert.deepEqual(
+      notebook.document.cells.map((cell) => cell.id),
+      [inserted.id, "b", "c", "a", "d"],
+    );
+  });
+
+  it("rejects a cell drop from a different notebook document", async (t) => {
+    const source = await buildNotebook(["a", "b"]);
+    const target = await buildNotebook(["x", "y"]);
+    const dataTransfer = startDrag(source, "a");
+
+    const { dragOver } = dropBelow(t, target, "y", dataTransfer);
+
+    assert.equal(dragOver.defaultPrevented, true);
+    assert.ok(documentDragOver.mock.callCount() > 0);
+    assert.equal(dataTransfer.dropEffect, "none");
+    assert.equal(cellElement(target.editor, "y").classList.contains("drop-below"), false);
+    assert.deepEqual(
+      source.document.cells.map((cell) => cell.id),
+      ["a", "b"],
+    );
+    assert.deepEqual(
+      target.document.cells.map((cell) => cell.id),
+      ["x", "y"],
+    );
+  });
+
+  it("cleans every split of a notebook when a drag is cancelled", async (t) => {
+    const source = await buildNotebook(["a", "b"]);
+    const targetEditor = new JupyterNotebookEditor(source.document);
+    await targetEditor._sourceEditorSetupPromise;
+    workspaceElement.appendChild(targetEditor._containerElement);
+    const target = { document: source.document, editor: targetEditor };
+    notebooks.push(target);
+    const dataTransfer = startDrag(source, "a");
+    const targetCell = cellElement(target.editor, "b");
+    t.mock.method(
+      targetCell,
+      "getBoundingClientRect",
+      (
+        (value) => () =>
+          value
+      )({
+        left: 0,
+        top: 0,
+        right: 100,
+        bottom: 100,
+        width: 100,
+        height: 100,
+      }),
+    );
+    dataTransfer.mode = "protected";
+    dragEvent("dragover", targetCell, dataTransfer, { y: 25 });
+    assert.equal(targetCell.classList.contains("drop-above"), true);
+
+    const sourceGutter = cellElement(source.editor, "a").querySelector(".cell-gutter");
+    dragEvent("dragend", sourceGutter, dataTransfer);
+
+    assert.equal(cellElement(source.editor, "a").classList.contains("dragging"), false);
+    assert.equal(targetCell.classList.contains("drop-above"), false);
+  });
+
+  it("does not record history for an adjacent no-op drop", async (t) => {
+    const notebook = await buildNotebook(["a", "b", "c"]);
+    const dataTransfer = startDrag(notebook, "a");
+    const historyStateId = notebook.document.currentHistoryStateId;
+    const didChange = t.mock.fn();
+    const subscription = notebook.document.onDidChange(didChange);
+
+    const target = cellElement(notebook.editor, "b");
+    t.mock.method(
+      target,
+      "getBoundingClientRect",
+      (
+        (value) => () =>
+          value
+      )({
+        left: 0,
+        top: 0,
+        right: 100,
+        bottom: 100,
+        width: 100,
+        height: 100,
+      }),
+    );
+    dataTransfer.mode = "readonly";
+    dragEvent("drop", target, dataTransfer, { y: 25 });
+
+    assert.deepEqual(
+      notebook.document.cells.map((cell) => cell.id),
+      ["a", "b", "c"],
+    );
+    assert.equal(notebook.document.currentHistoryStateId, historyStateId);
+    assert.equal(didChange.mock.callCount(), 0);
+    subscription.dispose();
+  });
+
+  it("atomically rejects malformed and missing-cell payloads", async (t) => {
+    const notebook = await buildNotebook(["a", "b", "c"]);
+    const target = cellElement(notebook.editor, "c");
+    t.mock.method(
+      target,
+      "getBoundingClientRect",
+      (
+        (value) => () =>
+          value
+      )({
+        left: 0,
+        top: 0,
+        right: 100,
+        bottom: 100,
+        width: 100,
+        height: 100,
+      }),
+    );
+    const dataTransfer = new TestDataTransfer();
+
+    dataTransfer.setData(cellDragTypeForDocument(notebook.document.id), "{");
+    dataTransfer.mode = "readonly";
+    dragEvent("drop", target, dataTransfer);
+    assert.deepEqual(
+      notebook.document.cells.map((cell) => cell.id),
+      ["a", "b", "c"],
+    );
+
+    dataTransfer.mode = "readwrite";
+    dataTransfer.setData(
+      cellDragTypeForDocument(notebook.document.id),
+      JSON.stringify({
+        sourceDocumentId: notebook.document.id,
+        primaryCellId: "missing",
+        cellIds: ["missing"],
+      }),
+    );
+    dataTransfer.mode = "readonly";
+    dragEvent("drop", target, dataTransfer);
+    assert.deepEqual(
+      notebook.document.cells.map((cell) => cell.id),
+      ["a", "b", "c"],
+    );
+  });
+
+  it("keeps drag classes and the marker across a cell render", async (t) => {
+    const notebook = await buildNotebook(["a", "b", "c"]);
+    const dataTransfer = startDrag(notebook, "c");
+    const cellB = cellElement(notebook.editor, "b");
+    t.mock.method(
+      cellB,
+      "getBoundingClientRect",
+      (
+        (value) => () =>
+          value
+      )({
+        left: 0,
+        top: 0,
+        right: 100,
+        bottom: 100,
+        width: 100,
+        height: 100,
+      }),
+    );
+    dataTransfer.mode = "protected";
+    dragEvent("dragover", cellB, dataTransfer, { y: 25 });
+
+    await notebook.editor.view.updateCells(["b", "c"]);
+
+    assert.equal(cellElement(notebook.editor, "b").classList.contains("drop-above"), true);
+    assert.equal(cellElement(notebook.editor, "c").classList.contains("dragging"), true);
+
+    const gutter = cellElement(notebook.editor, "c").querySelector(".cell-gutter");
+    dragEvent("dragend", gutter, dataTransfer);
+    await Promise.all([
+      notebook.editor.view.cellViews.get("b").update(notebook.editor.view.cellViews.get("b").props),
+      notebook.editor.view.cellViews.get("c").update(notebook.editor.view.cellViews.get("c").props),
+    ]);
+
+    assert.equal(cellElement(notebook.editor, "b").classList.contains("drop-above"), false);
+    assert.equal(cellElement(notebook.editor, "c").classList.contains("dragging"), false);
+  });
+
+  it("ends the drag if a dragged cell disappears during a structural update", async (t) => {
+    const notebook = await buildNotebook(["a", "b"]);
+    const dataTransfer = startDrag(notebook, "a");
+    const cellB = cellElement(notebook.editor, "b");
+    t.mock.method(
+      cellB,
+      "getBoundingClientRect",
+      (
+        (value) => () =>
+          value
+      )({
+        left: 0,
+        top: 0,
+        right: 100,
+        bottom: 100,
+        width: 100,
+        height: 100,
+      }),
+    );
+    dataTransfer.mode = "protected";
+    dragEvent("dragover", cellB, dataTransfer);
+    notebook.editor.view._autoScrollSpeed = 1;
+    notebook.editor.view.startAutoScroll();
+
+    notebook.document.deleteCell(0);
+
+    assert.equal(notebook.editor.view.getDraggingCell(), null);
+    assert.ok(notebook.editor.view.draggingCellIds.size === 0);
+    assert.equal(notebook.editor.view._autoScrollInterval, null);
+    assert.equal(cellB.classList.contains("drop-above"), false);
+    assert.equal(cellB.classList.contains("drop-below"), false);
+  });
+
+  it("lets external drags bubble without starting notebook auto-scroll", async (t) => {
+    const notebook = await buildNotebook(["a", "b"]);
+    const target = cellElement(notebook.editor, "b");
+    const startAutoScroll = t.mock.method(notebook.editor.view, "startAutoScroll", () => {});
+    const dataTransfer = new TestDataTransfer();
+    dataTransfer.setData("text/plain", "external");
+    dataTransfer.mode = "protected";
+
+    dragEvent("dragover", target, dataTransfer);
+
+    assert.equal(startAutoScroll.mock.callCount(), 0);
+    assert.ok(documentDragOver.mock.callCount() > 0);
+  });
+});

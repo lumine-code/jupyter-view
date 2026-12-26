@@ -1,0 +1,111 @@
+const { describe, beforeEach, afterEach, it } = require("node:test");
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const { Emitter } = require("lumine");
+
+const packagePath = path.join(__dirname, "../..");
+function isLoaded(name) {
+  return Object.values(require.cache).some(
+    (entry) =>
+      typeof entry?.filename === "string" &&
+      entry.filename.startsWith(packagePath) &&
+      entry.filename.endsWith(name),
+  );
+}
+
+describe("notebook service bootstrap", () => {
+  let pack, events;
+
+  beforeEach(async () => {
+    if (lumine.packages.isPackageLoaded("jupyter-view")) {
+      await lumine.packages.unloadPackage("jupyter-view");
+    }
+    pack = await lumine.packages.startPackage(packagePath);
+    events = new Emitter();
+  });
+
+  afterEach(async () => {
+    if (lumine.packages.isPackageLoaded("jupyter-view")) {
+      await lumine.packages.unloadPackage("jupyter-view");
+    }
+    events?.dispose();
+  });
+
+  it("publishes callable services and observes source changes before loading requests", async () => {
+    const main = pack.mainModule;
+    const service = main.provideJupyterNotebook();
+    const tools = main.provideMcpTools();
+    const list = tools.find((tool) => tool.name === "ListJupyterNotebooks").execute;
+    assert.equal(list, service.listNotebooks);
+    assert.equal(isLoaded("notebook-control-requests.js"), false);
+
+    const changes = [];
+    const subscription = service.onDidChangeNotebook((change) => changes.push(change));
+    let destroyed = false;
+    const document = {
+      id: "bootstrap-document",
+      filePath: null,
+      cells: [],
+      metadata: {},
+      modified: true,
+      isDestroyed: () => destroyed,
+      getFileState: () => "ready",
+      destroy() {
+        if (destroyed) return;
+        destroyed = true;
+        events.emit("destroy");
+      },
+    };
+    for (const [method, event] of [
+      ["onDidChange", "change"],
+      ["onDidLoad", "load"],
+      ["onDidReload", "reload"],
+      ["onDidSave", "save"],
+      ["onDidChangePath", "path"],
+      ["onDidChangeFileState", "file-state"],
+      ["onDidDestroy", "destroy"],
+    ]) {
+      document[method] = (callback) => events.on(event, callback);
+    }
+    main.getDocumentRegistry()._registerDocument(document);
+    events.emit("change", { category: "history", reason: "edit", cellIds: ["cell"] });
+    assert.equal(changes.length, 1);
+    assert.equal(changes[0].kind, "edit");
+    assert.match(changes[0].revision, /:source:1$/);
+    assert.equal(isLoaded("notebook-control-requests.js"), false);
+
+    const result = list();
+    assert.equal(result.notebooks[0].revision, changes[0].revision);
+    assert.equal(isLoaded("notebook-control-requests.js"), true);
+    document.destroy();
+    assert.equal(changes.at(-1).closed, true);
+    await lumine.packages.unloadPackage("jupyter-view");
+    assert.throws(
+      () => list(),
+      (error) => error instanceof Error && /unloaded/.test(error.message),
+    );
+    pack = await lumine.packages.startPackage(packagePath);
+    assert.notEqual(
+      pack.mainModule.provideJupyterNotebook().listNotebooks().generation,
+      result.generation,
+    );
+    subscription.dispose();
+  });
+
+  it("subscribes to notebook discovery while keeping the per-document LSP graph cold", (t) => {
+    const main = pack.mainModule;
+    const edge = main.consumeIde({ openNotebookDocument: t.mock.fn() });
+    assert.ok(main.lspBridgeManager);
+    assert.equal(isLoaded("notebook-lsp-bridge.js"), false);
+    main.lspBridgeManager.attach({
+      filePath: null,
+      cells: [],
+      onDidChange: (callback) => events.on("change", callback),
+      onDidDestroy: (callback) => events.on("destroy", callback),
+    });
+    assert.equal(isLoaded("notebook-lsp-bridge.js"), true);
+    assert.equal(main.lspBridgeManager.bridges.size, 1);
+    edge.dispose();
+    assert.equal(main.lspBridgeManager, null);
+  });
+});

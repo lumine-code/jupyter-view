@@ -37,21 +37,25 @@ jobs:
       - name: Install dependencies
         run: npm ci --ignore-scripts
       - name: Lint
+        if: runner.os == 'Linux'
         run: npm run lint
       - name: Check formatting
+        if: runner.os == 'Linux'
         run: npm run format:check
       - name: Run Node tests
         run: npm run test:unit
       - name: Audit dependencies
+        if: runner.os == 'Linux'
         run: node script/check-audit.js
       - name: Check package contents
+        if: runner.os == 'Linux'
         run: npm pack --dry-run
 
   integration:
-    # Run the Jasmine spec suite inside a real Lumine build. The specs use the
+    # Run the integration tests inside a real Lumine build. The specs use the
     # editor runtime (the notebook document model, the watchFile path-watcher,
     # the jupyter.adapter contract), including real filesystem exports.
-    name: Lumine integration specs on ${{ matrix.os }}
+    name: Lumine integration tests on ${{ matrix.os }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 60
     strategy:
@@ -62,7 +66,6 @@ jobs:
       run:
         shell: bash
     env:
-      LUMINE_JASMINE_REPORTER: list
       LUMINE_DISABLE_SHELLING_OUT_FOR_ENVIRONMENT: "true"
     steps:
       - uses: actions/checkout@v7
@@ -72,6 +75,14 @@ jobs:
         with:
           repository: lumine-code/lumine
           path: lumine
+      # Keep the control on the editor that verified it in Actions run 50732649877.
+      - name: Check out the historical editor for the regression control
+        if: runner.os == 'Linux'
+        uses: actions/checkout@v7
+        with:
+          repository: lumine-code/lumine
+          ref: 45b53a457f5b86a20c12443279f6686f69a52028
+          path: lumine-control
       - name: Check out the original Image Editor for the native ownership control
         if: runner.os == 'Linux'
         uses: actions/checkout@v7
@@ -141,9 +152,18 @@ jobs:
       - name: Install spec dependency packages
         working-directory: lumine
         run: node script/install-spec-packages.js --package ../jupyter-view --home "$RUNNER_TEMP/lumine-home" --github-env "$GITHUB_ENV"
+      - name: Prepare the historical editor in its own checkout
+        if: runner.os == 'Linux'
+        working-directory: lumine-control
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          npm ci --ignore-scripts
+          node script/install-electron.js
+          npm run build
       - name: Verify the native notebook regression against the original runtime
         if: runner.os == 'Linux'
-        working-directory: lumine
+        working-directory: lumine-control
         timeout-minutes: 20
         env:
           NOTEBOOK_CONTROL_SPEC_SHA: c4f2c2983c9e7a7e5aa34525dc99e77da64765ac
@@ -153,14 +173,16 @@ jobs:
           # Current ownership specs also exercise APIs added after that revision.
           git -C ../jupyter-view-original fetch --depth=1 origin "$NOTEBOOK_CONTROL_SPEC_SHA"
           git -C ../jupyter-view-original show "$NOTEBOOK_CONTROL_SPEC_SHA:spec/native-path-ownership-spec.js" > ../jupyter-view-original/spec/native-path-ownership-spec.js
-          cp ../jupyter-view/diagnostics/posix-file-ownership-spec.js ../jupyter-view-original/diagnostics/
+          control_revision=88c9f269f4f4f50e2f97be0c44d1d28409b201ea
+          git -C ../jupyter-view-original fetch --depth=1 origin "$control_revision"
+          git -C ../jupyter-view-original show "$control_revision:diagnostics/posix-file-ownership-spec.js" > ../jupyter-view-original/diagnostics/posix-file-ownership-spec.js
           # Adapt only the pinned control's cold lifecycle to current Core.
           # Its original notebook/document/path code stays byte-for-byte intact.
           node ../jupyter-view/script/prepare-native-control.js ../jupyter-view-original
           # Keep Xvfb authority outside test-owned scratch space and avoid its
           # temporary-directory cleanup replacing the test's exit status.
           set +e
-          TMPDIR="$RUNNER_TEMP" xvfb-run --auto-servernum --auth-file="$RUNNER_TEMP/notebook-original.xauth" env TMPDIR="$TEMP" npm start -- --test ../jupyter-view-original/spec/native-path-ownership-spec.js > "$RUNNER_TEMP/notebook-original.log" 2>&1
+          TMPDIR="$RUNNER_TEMP" xvfb-run --auto-servernum --auth-file="$RUNNER_TEMP/notebook-original.xauth" env TMPDIR="$TEMP" LUMINE_JASMINE_REPORTER=list npm start -- --test ../jupyter-view-original/spec/native-path-ownership-spec.js > "$RUNNER_TEMP/notebook-original.log" 2>&1
           original_status=$?
           set -e
           cat "$RUNNER_TEMP/notebook-original.log"
@@ -169,23 +191,23 @@ jobs:
           grep -Fx 'notebook native path ownership keeps case-distinct native files in separate documents [FAIL]' "$RUNNER_TEMP/notebook-original.log"
           grep -Fx 'notebook native path ownership keeps reopening the same literal path on one shared document [pass]' "$RUNNER_TEMP/notebook-original.log"
           grep -Fx 'notebook native path ownership keeps the native case alias when this filesystem accepts it [pass]' "$RUNNER_TEMP/notebook-original.log"
-      - name: Run the Jasmine spec suite
+      - name: Run the integration tests
         working-directory: lumine
         timeout-minutes: 20
         run: |
           if [[ "$RUNNER_OS" == "Linux" ]]; then
-            TMPDIR="$RUNNER_TEMP" xvfb-run --auto-servernum --auth-file="$RUNNER_TEMP/notebook-current.xauth" env TMPDIR="$TEMP" npm start -- --test ../jupyter-view/spec
+            TMPDIR="$RUNNER_TEMP" xvfb-run --auto-servernum --auth-file="$RUNNER_TEMP/notebook-current.xauth" env TMPDIR="$TEMP" node script/test-renderer.js ../jupyter-view/test/integration
           else
-            npm start -- --test ../jupyter-view/spec
+            node script/test-renderer.js ../jupyter-view/test/integration
           fi
       - name: Verify pinned original POSIX ownership separately from current regressions
         if: runner.os == 'Linux'
-        working-directory: lumine
+        working-directory: lumine-control
         timeout-minutes: 5
         run: |
           export LUMINE_TEST_IMAGE_EDITOR_PATH="$GITHUB_WORKSPACE/image-editor-original"
           set +e
-          TMPDIR="$RUNNER_TEMP" xvfb-run --auto-servernum --auth-file="$RUNNER_TEMP/posix-original.xauth" env TMPDIR="$TEMP" npm start -- --test ../jupyter-view-original/diagnostics/posix-file-ownership-spec.js > "$RUNNER_TEMP/posix-ownership-original.log" 2>&1
+          TMPDIR="$RUNNER_TEMP" xvfb-run --auto-servernum --auth-file="$RUNNER_TEMP/posix-original.xauth" env TMPDIR="$TEMP" LUMINE_JASMINE_REPORTER=list npm start -- --test ../jupyter-view-original/diagnostics/posix-file-ownership-spec.js > "$RUNNER_TEMP/posix-ownership-original.log" 2>&1
           ownership_status=$?
           set -e
           cat "$RUNNER_TEMP/posix-ownership-original.log"
@@ -201,4 +223,4 @@ jobs:
         timeout-minutes: 5
         run: |
           export LUMINE_TEST_IMAGE_EDITOR_PATH="$GITHUB_WORKSPACE/image-editor-current"
-          TMPDIR="$RUNNER_TEMP" xvfb-run --auto-servernum --auth-file="$RUNNER_TEMP/posix-current.xauth" env TMPDIR="$TEMP" npm start -- --test ../jupyter-view/diagnostics/posix-file-ownership-spec.js
+          TMPDIR="$RUNNER_TEMP" xvfb-run --auto-servernum --auth-file="$RUNNER_TEMP/posix-current.xauth" env TMPDIR="$TEMP" node script/test-renderer.js ../jupyter-view/diagnostics/posix-file-ownership.test.js

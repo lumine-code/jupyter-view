@@ -74,7 +74,7 @@ const runtimeModules = ["lumine"];
 module.exports = [
   {
     // The local dev sandbox and spec fixtures are not linted.
-    ignores: ["node_modules/**", "spec/fixtures/**", "demo/**"],
+    ignores: ["node_modules/**", "test/fixtures/**", "demo/**"],
   },
   js.configs.recommended,
   n.configs["flat/recommended-script"],
@@ -125,9 +125,7 @@ module.exports = [
     },
   },
   {
-    // Specs run in the Lumine jasmine runner and require devDependencies.
-    files: ["spec/**", "**/*-spec.js"],
-    languageOptions: { globals: { ...globals.jasmine } },
+    files: ["test/**"],
     rules: {
       "n/no-missing-require": "off",
       "n/no-unpublished-require": "off",
