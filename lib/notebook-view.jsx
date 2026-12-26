@@ -679,26 +679,37 @@ class NotebookView {
       }
     }
 
-    const entries = cells
-      .map((cell, index) => ({
-        index,
-        cellId: cell.id,
-        element: this.getCellView(cell.id)?.element,
-      }))
-      .filter((entry) => entry.element && this.cellsContainer.contains(entry.element));
-    if (entries.length === 0) return null;
-
-    for (const entry of entries) {
-      const rect = entry.element.getBoundingClientRect();
-      if (event.clientY < rect.top) {
-        return this.cellDropTargetForBoundary(entry.index);
+    // Shells are stacked in document order even when their content is
+    // deferred. A gap hit needs only the two surrounding midpoints.
+    let low = 0;
+    let high = cells.length;
+    while (low < high) {
+      const mid = Math.floor((low + high - 1) / 2);
+      const element = this.getCellView(cells[mid].id)?.element;
+      if (!element || !this.cellsContainer.contains(element)) {
+        // A structural render may still be attaching the new shells.
+        return this.getAttachedCellDropTarget(cells, event.clientY);
       }
-      if (event.clientY <= rect.bottom) {
-        const after = event.clientY >= rect.top + rect.height / 2;
-        return this.cellDropTargetForBoundary(entry.index + (after ? 1 : 0));
+      const rect = element.getBoundingClientRect();
+      if (event.clientY < rect.top + rect.height / 2) high = mid;
+      else low = mid + 1;
+    }
+    return this.cellDropTargetForBoundary(low);
+  }
+
+  getAttachedCellDropTarget(cells, y) {
+    let attached = false;
+    for (let index = 0; index < cells.length; index++) {
+      const element = this.getCellView(cells[index].id)?.element;
+      if (!element || !this.cellsContainer.contains(element)) continue;
+      attached = true;
+      const rect = element.getBoundingClientRect();
+      if (y < rect.top) return this.cellDropTargetForBoundary(index);
+      if (y <= rect.bottom) {
+        return this.cellDropTargetForBoundary(index + (y >= rect.top + rect.height / 2 ? 1 : 0));
       }
     }
-    return this.cellDropTargetForBoundary(cells.length);
+    return attached ? this.cellDropTargetForBoundary(cells.length) : null;
   }
 
   cellDropTargetForBoundary(boundaryIndex) {
@@ -757,41 +768,36 @@ class NotebookView {
     const notebookDocument = editor?.document;
     if (!notebookDocument || payload.sourceDocumentId !== notebookDocument.id) return false;
 
-    const cells = notebookDocument.cells || [];
-    const selectedIndices = payload.cellIds.map((cellId) =>
-      cells.findIndex((candidate) => candidate.id === cellId),
-    );
-
-    // Structural edits during a drag are allowed, but a missing source or
-    // target invalidates the entire operation rather than moving a subset.
-    if (selectedIndices.some((index) => index < 0)) return false;
-    if (target.boundaryIndex < 0 || target.boundaryIndex > cells.length) return false;
-    const before = cells.map((cell) => cell.id);
-    const selected = new Set(payload.cellIds);
-    const draggedIds = before.filter((cellId) => selected.has(cellId));
-    const remaining = before.filter((cellId) => !selected.has(cellId));
-    const adjustedInsertionIndex =
-      target.boundaryIndex - selectedIndices.filter((index) => index < target.boundaryIndex).length;
-    const expected = [
-      ...remaining.slice(0, adjustedInsertionIndex),
-      ...draggedIds,
-      ...remaining.slice(adjustedInsertionIndex),
-    ];
-
-    // An adjacent/self-equivalent drop is accepted without creating history.
-    if (expected.every((cellId, index) => cellId === before[index])) return false;
+    const cells = notebookDocument.cells;
+    const boundary = target.boundaryIndex;
+    if (!Number.isInteger(boundary) || boundary < 0 || boundary > cells.length) return false;
+    // Structural edits are allowed during a drag. Resolve the entire payload
+    // against the current order before preparing a history entry.
+    const selectedIndices = [];
+    let first = cells.length;
+    let last = -1;
+    for (const id of payload.cellIds) {
+      const index = notebookDocument.getCellIndexById(id);
+      if (index < 0) return false;
+      first = Math.min(first, index);
+      last = Math.max(last, index);
+      selectedIndices.push(index);
+    }
+    // Only a contiguous block can be dropped back into its original place.
+    if (last - first + 1 === selectedIndices.length && boundary >= first && boundary <= last + 1)
+      return false;
 
     const previousActiveCellId = cells[editor.activeCellIndex]?.id || null;
-    editor.moveCells(selectedIndices, target.boundaryIndex);
+    editor.moveCells(selectedIndices, boundary);
 
     const movedIndices = payload.cellIds
-      .map((cellId) => notebookDocument.cells.findIndex((cell) => cell.id === cellId))
+      .map((cellId) => notebookDocument.getCellIndexById(cellId))
       .filter((index) => index >= 0)
       .sort((a, b) => a - b);
     const activeCellId = payload.cellIds.includes(previousActiveCellId)
       ? previousActiveCellId
       : payload.primaryCellId;
-    editor.setActiveCell(notebookDocument.cells.findIndex((cell) => cell.id === activeCellId));
+    editor.setActiveCell(notebookDocument.getCellIndexById(activeCellId));
 
     this.replaceSelection(movedIndices);
     return true;

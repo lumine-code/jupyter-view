@@ -570,7 +570,7 @@ class CellView {
     const { cell, notebookView, editor } = this.props;
     const notebookDocument = editor?.document;
     const cells = notebookDocument?.cells || [];
-    const cellIndex = cells.findIndex((candidate) => candidate.id === cell.id);
+    const cellIndex = notebookDocument?.getCellIndexById(cell.id) ?? -1;
 
     if (!notebookDocument?.id || cellIndex < 0) {
       event.preventDefault();
@@ -593,7 +593,6 @@ class CellView {
         selectedIndices = [cellIndex];
       }
     }
-    selectedIndices.sort((a, b) => a - b);
     const cellIds = selectedIndices.map((selectedIndex) => cells[selectedIndex].id);
 
     event.dataTransfer.effectAllowed = "move";

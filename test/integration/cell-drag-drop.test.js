@@ -90,6 +90,14 @@ describe("notebook cell drag and drop", () => {
     return notebook;
   }
 
+  async function splitNotebook(source) {
+    const editor = new JupyterNotebookEditor(source.document);
+    notebooks.push({ document: source.document, editor });
+    await editor._sourceEditorSetupPromise;
+    workspaceElement.appendChild(editor._containerElement);
+    return editor;
+  }
+
   function cellElement(editor, cellId) {
     return editor.view.cellViews.get(cellId).element;
   }
@@ -327,6 +335,30 @@ describe("notebook cell drag and drop", () => {
     );
   });
 
+  it("locates a gap by measuring only a logarithmic number of cell shells", async (t) => {
+    const ids = Array.from({ length: 32 }, (_, i) => String(i));
+    const { editor } = await buildNotebook(ids);
+    let measurements = 0;
+    for (const [index, id] of ids.entries()) {
+      t.mock.method(cellElement(editor, id), "getBoundingClientRect", () => {
+        measurements++;
+        return { top: index * 100, bottom: index * 100 + 80, height: 80 };
+      });
+    }
+    for (const [clientY, boundary] of [
+      [-1, 0],
+      [39, 0],
+      [40, 1],
+      [2990, 30],
+      [3200, 32],
+    ]) {
+      measurements = 0;
+      const target = editor.view.getCellDropTarget({ target: editor.view.cellsContainer, clientY });
+      assert.equal(target.boundaryIndex, boundary);
+      assert.ok(measurements <= 6);
+    }
+  });
+
   it("moves a cell using stable ids from the drag payload", async (t) => {
     const notebook = await buildNotebook(["a", "b", "c"]);
     const dataTransfer = startDrag(notebook, "a");
@@ -402,6 +434,74 @@ describe("notebook cell drag and drop", () => {
     );
   });
 
+  it("moves existing cells once, preserving each split's selection and undo history", async (t) => {
+    const notebook = await buildNotebook(["a", "b", "c", "d", "e"]);
+    const { document, editor } = notebook;
+    const split = await splitNotebook(notebook);
+    const [a, b, c, d, e] = document.cells;
+    const original = [a, b, c, d, e];
+    const moved = [b, d, a, c, e];
+    function checkOrder(expected) {
+      assert.equal(document.cells.length, expected.length);
+      for (const [index, cell] of expected.entries()) {
+        assert.equal(document.getCell(index), cell);
+        assert.equal(document.getCellIndexById(cell.id), index);
+      }
+    }
+    checkOrder(original);
+    split.setActiveCell(3);
+    split.view.replaceSelection([0, 1, 3, 4]);
+    editor.view.replaceSelection([0, 2]);
+    const revision = document.cellStructureRevision;
+    const subscription = document.onDidMoveCells(() => checkOrder(moved));
+    dropBelow(t, notebook, "d", startDrag(notebook, "a"));
+    subscription.dispose();
+    checkOrder(moved);
+    assert.equal(document.cellStructureRevision, revision + 1);
+    assert.equal(split.activeCellIndex, 1);
+    assert.deepEqual(split.view.getSelectedCells(), [0, 1, 2, 4]);
+    assert.deepEqual(editor.view.getSelectedCells(), [2, 3]);
+    await split.undoCellOperation();
+    checkOrder(original);
+    await editor.redoCellOperation();
+    checkOrder(moved);
+  });
+
+  it("remaps a second split through bulk insert, delete and clearing the last cell", async () => {
+    const notebook = await buildNotebook(["a", "b", "c"]);
+    const { document, editor } = notebook;
+    const split = await splitNotebook(notebook);
+    const [a, b, c] = document.cells;
+    split.setActiveCell(2);
+    split.view.replaceSelection([0, 2]);
+    const copies = document.insertCellsFromData(1, [a.toJSON(), c.toJSON()], editor);
+    assert.equal(document.getCell(split.activeCellIndex), c);
+    assert.deepEqual(split.view.getSelectedCells(), [0, 4]);
+    document.deleteCells([1, 3, 2]);
+    assert.equal(document.getCell(split.activeCellIndex), c);
+    assert.deepEqual(split.view.getSelectedCells(), [0, 1]);
+    for (const removed of [b, ...copies]) assert.equal(document.getCellIndexById(removed.id), -1);
+    document.deleteCells([1, 0]);
+    assert.equal(document.getCellCount(), 1);
+    assert.equal(document.getCell(0), a);
+    assert.equal(a.source, "");
+    assert.deepEqual(split.view.getSelectedCells(), []);
+  });
+
+  it("rejects invalid bulk operations before modifying the model, indexes or history", async () => {
+    const { document } = await buildNotebook(["a", "b", "c"]);
+    const before = document.cells.slice();
+    const revision = document.currentHistoryStateId;
+    assert.equal(document.getCellIndexById("b"), 1);
+    document.moveCells([0, 0], 3);
+    document.moveCells([2], 4);
+    document.deleteCells([1, 1]);
+    document.insertCellsFromData(-1, [before[0].toJSON()]);
+    assert.deepEqual(document.cells, before);
+    assert.equal(document.getCellIndexById("b"), 1);
+    assert.equal(document.currentHistoryStateId, revision);
+  });
+
   it("rejects a cell drop from a different notebook document", async (t) => {
     const source = await buildNotebook(["a", "b"]);
     const target = await buildNotebook(["x", "y"]);
@@ -425,13 +525,9 @@ describe("notebook cell drag and drop", () => {
 
   it("cleans every split of a notebook when a drag is cancelled", async (t) => {
     const source = await buildNotebook(["a", "b"]);
-    const targetEditor = new JupyterNotebookEditor(source.document);
-    await targetEditor._sourceEditorSetupPromise;
-    workspaceElement.appendChild(targetEditor._containerElement);
-    const target = { document: source.document, editor: targetEditor };
-    notebooks.push(target);
+    const targetEditor = await splitNotebook(source);
     const dataTransfer = startDrag(source, "a");
-    const targetCell = cellElement(target.editor, "b");
+    const targetCell = cellElement(targetEditor, "b");
     t.mock.method(
       targetCell,
       "getBoundingClientRect",
