@@ -209,6 +209,10 @@ class CellView {
   renderGutter() {
     const { cell, index } = this.props;
     const isCode = cell.type === "code";
+    const count = isCode && this.getExecutionCountText();
+    const duration = isCode && this.getRunTimeText(cell);
+    const number = <div className="cell-number">{String(index + 1)}</div>;
+    const numberOnly = this.contentDeferred && isCode && !count && !duration;
 
     return (
       <div
@@ -217,16 +221,20 @@ class CellView {
         onDragStart={this.handleDragStart}
         onDragEnd={this.handleDragEnd}
       >
-        <div className="cell-prompt">
-          {isCode ? <span className="execution-count">{this.getExecutionCountText()}</span> : null}
-          <div className="cell-number">{String(index + 1)}</div>
-        </div>
+        {numberOnly ? (
+          number
+        ) : (
+          <div className="cell-prompt">
+            {isCode ? <span className="execution-count">{count}</span> : null}
+            {number}
+          </div>
+        )}
         {/* Code cells say what they are with their execution count. */}
         {isCode ? null : (
           <div className="cell-type-indicator">{cell.type === "markdown" ? "md" : "raw"}</div>
         )}
         {/* The last completed run's duration; static, there is no live timer. */}
-        {isCode ? <div className="cell-timer">{this.getRunTimeText(cell)}</div> : null}
+        {isCode && !numberOnly ? <div className="cell-timer">{duration}</div> : null}
       </div>
     );
   }
@@ -326,33 +334,52 @@ class CellView {
         ? cell.outputs?.length || 0
         : 0;
 
+    // An unmaterialized input with no visible output needs only one box.
+    // Keep the content height independent of the cell's themed padding.
+    const estimateOnly =
+      this.contentDeferred &&
+      cell.type === "code" &&
+      cell.inputVisible !== false &&
+      !cell.outputIncomplete &&
+      !deferredOutputCount;
+
     return (
       <div className={this.getCellClasses()} attributes={attributes} onClick={this.handleClick}>
         {this.renderGutter()}
-        <div className="cell-content">
-          {this.renderInput()}
-          {this.props.cell.outputIncomplete ? (
-            <div className="text-warning padded">
-              Output is incomplete. {this.props.cell.outputIncomplete}
-            </div>
-          ) : null}
-          {outputs.length > 0 ? (
-            <div className="cell-output-container">
-              <OutputView
-                ref="outputView"
-                outputs={outputs}
-                editor={this.props.editor}
-                maxHeight={outputMaxHeight}
+        {estimateOnly ? (
+          <div
+            key="estimate"
+            className="cell-content cell-input"
+            style={{ height: `${this.estimatedEditorHeight()}px`, boxSizing: "content-box" }}
+          />
+        ) : (
+          <div className="cell-content">
+            {this.renderInput()}
+            {this.props.cell.outputIncomplete ? (
+              <div className="text-warning padded">
+                Output is incomplete. {this.props.cell.outputIncomplete}
+              </div>
+            ) : null}
+            {outputs.length > 0 ? (
+              <div className="cell-output-container">
+                <OutputView
+                  ref="outputView"
+                  outputs={outputs}
+                  editor={this.props.editor}
+                  maxHeight={outputMaxHeight}
+                />
+              </div>
+            ) : null}
+            {deferredOutputCount ? (
+              <div
+                className="cell-output-container"
+                style={{
+                  height: `${Math.min(outputMaxHeight || 1000, deferredOutputCount * 64)}px`,
+                }}
               />
-            </div>
-          ) : null}
-          {deferredOutputCount ? (
-            <div
-              className="cell-output-container"
-              style={{ height: `${Math.min(outputMaxHeight || 1000, deferredOutputCount * 64)}px` }}
-            />
-          ) : null}
-        </div>
+            ) : null}
+          </div>
+        )}
         {this.contentDeferred ? null : this.renderActions()}
       </div>
     );

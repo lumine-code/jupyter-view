@@ -266,6 +266,48 @@ describe("notebook view", () => {
     );
   });
 
+  it("keeps a deferred code cell numbered, then restores its prompt, timer and editor", async () => {
+    const cells = Array.from({ length: 100 }, (_, i) =>
+      cell(String(i), { source: "value\n".repeat(12) }),
+    );
+    view = mount(cells);
+    const target = view.getCellView("95");
+    const row = target.element;
+    const gutter = row.querySelector(".cell-gutter");
+    const input = row.querySelector(".cell-input");
+    assert.ok(target.contentDeferred);
+    assert.equal(gutter.draggable, true);
+    assert.equal(gutter.querySelector(".cell-number").textContent, "96");
+    assert.equal(gutter.querySelector(".cell-prompt"), null);
+    assert.equal(gutter.querySelector(".cell-timer"), null);
+    assert.equal(input, row.querySelector(".cell-content"));
+    lumine.config.set("jupyter-view.input.maxHeight", 114);
+    await globalThis.conditionPromise(() => input.style.height === "114px");
+
+    const moved = cells.splice(95, 1)[0];
+    cells.splice(87, 0, moved);
+    await view.update({ cells });
+    assert.equal(view.getCellView("95"), target);
+    assert.equal(gutter.querySelector(".cell-number").textContent, "88");
+
+    moved.status = "running";
+    view.updateCells(["95"], { sync: true });
+    assert.equal(gutter.querySelector(".execution-count").textContent, "[*]");
+    Object.assign(moved, { status: "idle", executionCount: 7, lastRunTimeText: "1.2s" });
+    view.updateCells(["95"], { sync: true });
+    assert.equal(gutter.querySelector(".execution-count").textContent, "[7]");
+    assert.equal(gutter.querySelector(".cell-timer").textContent, "1.2s");
+    assert.equal(target.editor, null);
+
+    view.setActiveCellIndex(87);
+    assert.equal(row.querySelector(".cell-gutter"), gutter);
+    assert.equal(row.querySelector(".cell-input").style.height, "");
+    assert.equal(target.editor.getText(), moved.source);
+    assert.equal(target.editorContainer.style.maxHeight, "114px");
+    assert.equal(target.refs.runButton.getAttribute("aria-label"), "Run Cell");
+    assert.equal(gutter.querySelector(".cell-timer").textContent, "1.2s");
+  });
+
   it("finds nested scrollports after revealing a placeholder and remounting the notebook", async () => {
     lumine.config.set("jupyter-view.input.maxHeight", 80);
     lumine.config.set("jupyter-view.output.maxHeight", 80);
