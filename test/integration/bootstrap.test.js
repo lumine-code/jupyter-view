@@ -31,6 +31,21 @@ describe("notebook service bootstrap", () => {
     events?.dispose();
   });
 
+  it("keeps the adapter cold until the first notebook lookup", (t) => {
+    // Other specs may have loaded a different generation of the same files.
+    const load = t.mock.method(require("node:module"), "_load");
+    const requests = (id) => load.mock.calls.filter(({ arguments: args }) => args[0] === id).length;
+    const service = pack.mainModule.provideJupyterAdapter();
+    assert.equal(service.handlesItem({}), false);
+    assert.equal(service.getAdapterForItem(null), null);
+    assert.equal(requests("./jupyter-adapter"), 0);
+    const item = new (class JupyterNotebookEditor {})();
+    assert.equal(service.handlesItem(item), true);
+    assert.equal(service.handlesItem(item), true);
+    assert.equal(requests("./jupyter-adapter"), 1);
+    assert.equal(requests("./notebook-execution-adapter"), 0);
+  });
+
   it("publishes callable services and observes source changes before loading requests", async () => {
     const main = pack.mainModule;
     const service = main.provideJupyterNotebook();
