@@ -403,6 +403,7 @@ class NotebookView {
         <div
           className="jupyter-notebook-cells"
           ref="cellsContainer"
+          attributes={{ "data-scroll-hover-scope": "local" }}
           onScroll={this.handleScroll}
           onMouseOver={this.handleCellHover}
         >

@@ -202,6 +202,7 @@ describe("large notebook cell viewport", () => {
     await until(() => cell(2).editor && !view.cellViewport.incoming.size);
     const build = t.mock.method(lumine.workspace, "buildTextEditor");
     const port = view.cellsContainer;
+    assert.equal(port.getAttribute("data-scroll-hover-scope"), "local");
     for (let i = 0; i < 18; i++) {
       port.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 180 }));
       await frame();
