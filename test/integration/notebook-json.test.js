@@ -121,6 +121,52 @@ describe("notebook source JSON codec", () => {
     );
   });
 
+  it("preserves own prototype keys and ignores spoofed wrapper tags", async () => {
+    const metadata = JSON.parse('{"__proto__":{"kept":true},"constructor":"ordinary"}');
+    const expected = { metadata: { ...metadata } };
+    let tagReads = 0;
+    Object.defineProperty(metadata, Symbol.toStringTag, {
+      get() {
+        tagReads++;
+        return "Number";
+      },
+    });
+    const captured = codec().captureValue({ metadata });
+    assert.equal(Object.getPrototypeOf(captured.metadata), Object.prototype);
+    assert.deepEqual(captured, expected);
+    assert.deepEqual(JSON.parse(codec().stringifySmall(captured)), expected);
+    assert.deepEqual(JSON.parse((await codec().stringifySource(captured)).toString()), expected);
+    assert.equal(tagReads, 0);
+  });
+
+  it("reuses escaped immutable sources while recapturing nested metadata", async (t) => {
+    const text = '😀\r\n"\\\u0000\ud800';
+    const source = root(text);
+    const proto = Object.getPrototypeOf(source);
+    const stringify = proto.toString;
+    let reads = 0;
+    t.mock.method(proto, "toString", function (...args) {
+      if (this === source) reads++;
+      return stringify.apply(this, args);
+    });
+    const metadata = { nested: { state: "first" } };
+    const cell = { source: [source], metadata };
+    const first = codec().captureValue({ cells: [cell] });
+    metadata.nested.state = "second";
+    const second = codec().captureValue({ cells: [cell] });
+    for (const [captured, state] of [
+      [first, "first"],
+      [second, "second"],
+    ]) {
+      const encoded = await codec().stringifySource(captured, { lineEnding: "\r\n" });
+      assert.deepEqual(JSON.parse(encoded.toString()).cells[0], {
+        source: [text],
+        metadata: { nested: { state } },
+      });
+    }
+    assert.equal(reads, 1);
+  });
+
   it("round trips source arrays, escapes, CRLF, split Unicode and lone surrogates", async () => {
     const text = "a".repeat(32767) + '\ud83d\ude00\r\n\r\t\0\\"\ud800x\udc00';
     const first = root(text.slice(0, 32768));

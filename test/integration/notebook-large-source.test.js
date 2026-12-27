@@ -240,6 +240,29 @@ describe("canonical notebook source snapshots", () => {
     assert.equal(restored.document.cells[0].getSourceSnapshot().equals(first), true);
   });
 
+  it("isolates cached history metadata from mutations after undo", async () => {
+    const { document, editor, controller } = await setup(source("original"));
+    document.metadata.custom = { label: "first" };
+    document.getCell(0).metadata.custom = { label: "cell one" };
+    document.updateCellSource(0, "edit one", editor);
+    await controller.commitSnapshot("first", editor);
+    document.metadata.custom.label = "second";
+    document.getCell(0).metadata.custom.label = "cell two";
+    document.updateCellSource(0, "edit two", editor);
+    await controller.commitSnapshot("second", editor);
+
+    await controller.performHistory("undo", editor);
+    assert.equal(document.getCell(0).source, "edit one");
+    document.metadata.custom.label = "local";
+    document.getCell(0).metadata.custom.label = "local";
+    await controller.performHistory("redo", editor);
+    assert.equal(document.getCell(0).source, "edit two");
+    assert.equal(document.metadata.custom.label, "second");
+    await controller.performHistory("undo", editor);
+    assert.equal(document.metadata.custom.label, "first");
+    assert.equal(document.getCell(0).metadata.custom.label, "cell one");
+  });
+
   it("copies and duplicates roots with exact Unicode and line endings", async (testContext) => {
     const original = source("\t😀\r\n e\u0301\n");
     const { document, editor } = await setup(original);

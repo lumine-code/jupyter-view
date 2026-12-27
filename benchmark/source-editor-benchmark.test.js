@@ -10,7 +10,7 @@ function percentile(values, fraction) {
 }
 
 describe("source editor benchmark", () => {
-  it("measures the 1000-cell / 50 MB interactive path", async () => {
+  it("measures the 1000-cell / 50 MB interactive path", async (t) => {
     const document = new NotebookDocument(null);
     await document.initialize();
     const megabyte = "x".repeat(1024 * 1024);
@@ -33,30 +33,46 @@ describe("source editor benchmark", () => {
     document._resubscribeCells();
 
     const editor = new JupyterNotebookEditor(document);
+    t.after(() => editor.destroy());
     await editor._sourceEditorSetupPromise;
+    const controller = editor.sourceController;
     const withOutputs = [];
     const withoutOutputs = [];
+    const completed = [];
     let revision = 0;
-    const measure = (_index, outputs, target) => {
+    const edit = () => {
+      document.updateCellSource(500, `${"x".repeat(1023)}${revision++ % 10}`, editor);
+      controller.commitSnapshot("benchmark", editor);
+    };
+    const measure = async (outputs, target) => {
       document.getCell(0).outputs = outputs;
       const started = performance.now();
-      document.updateCellSource(500, `${"x".repeat(1023)}${revision++ % 10}`, editor);
-      editor.sourceController.commitSnapshot("benchmark", editor);
-      target.push(performance.now() - started);
+      edit();
+      target?.push(performance.now() - started);
+      await controller.flush(editor);
+      if (target) completed.push(performance.now() - started);
     };
     for (let index = 0; index < 5; index++) {
-      measure(index, largeOutputs, []);
-      measure(index + 1, [], []);
+      await measure(largeOutputs);
+      await measure([]);
     }
     for (let index = 0; index < 30; index++) {
       if (index % 2 === 0) {
-        measure(index + 10, largeOutputs, withOutputs);
-        measure(index + 11, [], withoutOutputs);
+        await measure(largeOutputs, withOutputs);
+        await measure([], withoutOutputs);
       } else {
-        measure(index + 10, [], withoutOutputs);
-        measure(index + 11, largeOutputs, withOutputs);
+        await measure([], withoutOutputs);
+        await measure(largeOutputs, withOutputs);
       }
     }
+
+    const burstStarted = performance.now();
+    for (let index = 0; index < 5; index++) edit();
+    const queued = controller.pendingWrites.length;
+    await controller.flush(editor);
+    const burstMs = performance.now() - burstStarted;
+    assert.equal(controller.pendingWrites.length, 0);
+    assert.equal(controller.lastCommittedHistoryStateId, document.currentHistoryStateId);
 
     let runtimeSnapshots = 0;
     const originalCommit = editor.sourceController.commitSnapshot.bind(editor.sourceController);
@@ -71,7 +87,7 @@ describe("source editor benchmark", () => {
         text: String(index),
       });
     }
-    editor.sourceController.flushPendingChanges(editor);
+    await controller.flush(editor);
 
     const withOutputsP95 = percentile(withOutputs, 0.95);
     const withoutOutputsP95 = percentile(withoutOutputs, 0.95);
@@ -82,10 +98,13 @@ describe("source editor benchmark", () => {
       p95Ms: Number(withOutputsP95.toFixed(2)),
       zeroOutputP95Ms: Number(withoutOutputsP95.toFixed(2)),
       outputDeltaMs: Number((withOutputsP95 - withoutOutputsP95).toFixed(2)),
+      completedMedianMs: Number(percentile(completed, 0.5).toFixed(2)),
+      completedP95Ms: Number(percentile(completed, 0.95).toFixed(2)),
+      queued,
+      fiveEditBurstMs: Number(burstMs.toFixed(2)),
       runtimeSourceSnapshots: runtimeSnapshots,
     };
     console.log("[jupyter-view benchmark]", JSON.stringify(result));
     assert.ok(runtimeSnapshots === 0);
-    editor.destroy();
   });
 });
