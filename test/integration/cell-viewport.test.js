@@ -69,6 +69,44 @@ describe("large notebook cell viewport", () => {
     assert.ok(target.outputView.element.isConnected);
   });
 
+  it("preserves deferred line boxes and the drag target across a resize and a run", async () => {
+    fixture({ withOutput: false });
+    await visit(2);
+    const target = cell(105);
+    assert.ok(target.contentDeferred);
+    const row = target.element;
+    const gutter = row.querySelector(".cell-gutter");
+    const layout = () => {
+      const source = row.querySelector(".cell-source-preview");
+      const range = document.createRange();
+      range.selectNodeContents(source);
+      const lines = [...range.getClientRects()].filter((line) => line.width > 0);
+      assert.equal(lines.length, 2);
+      const box = row.getBoundingClientRect();
+      return {
+        height: box.height,
+        gutter: gutter.getBoundingClientRect().width,
+        lines: lines.map((line) => [line.left - box.left, line.top - box.top]),
+      };
+    };
+    const before = layout();
+    view.cellsContainer.style.width = "420px";
+    assert.deepEqual(layout(), before);
+
+    target.props.cell.status = "running";
+    view.updateCells(["cell-105"], { sync: true });
+    assert.equal(gutter.querySelector(".execution-count").textContent, "[*]");
+    assert.ok(gutter.draggable);
+    assert.deepEqual(layout(), before);
+
+    target.props.cell.status = "idle";
+    view.updateCells(["cell-105"], { sync: true });
+    assert.ok(row.querySelector(".cell-gutter") === gutter);
+    assert.ok(gutter.draggable);
+    assert.equal(gutter.querySelector(".cell-number").textContent, "106");
+    assert.deepEqual(layout(), before);
+  });
+
   it("releases offscreen fragments, controls and outputs and keeps the measured cell height", async () => {
     fixture();
     await visit(2);
