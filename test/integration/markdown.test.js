@@ -1,6 +1,6 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { renderMarkdown } = require("../../lib/markdown");
+const { renderMarkdown } = require("../../lib/presentation/markdown");
 
 // Notebook markdown cells and `text/markdown` outputs go through Lumine's
 // bundled markdown-it renderer on `lumine.tools.markdown`, so these specs pin the

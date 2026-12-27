@@ -1,6 +1,6 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { planCellMove, planCellDeletion } = require("../../lib/cell-order");
+const { planCellMove, planCellDeletion } = require("../../lib/cells/cell-order");
 
 describe("bulk cell order", () => {
   it("matches removing and reinserting every subset at every boundary of a small notebook", () => {

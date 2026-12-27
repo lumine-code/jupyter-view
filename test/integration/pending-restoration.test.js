@@ -19,7 +19,7 @@ describe("pending notebook view ownership", () => {
   };
 
   beforeEach(() => {
-    Registry = require("../../lib/notebook-document-registry");
+    Registry = require("../../lib/document/notebook-document-registry");
     NotebookEditor = require("../../lib/jupyter-notebook-editor");
     registry = new Registry({ document: { filePath: null, notebookData: data } });
   });

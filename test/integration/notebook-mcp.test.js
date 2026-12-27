@@ -3,10 +3,10 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
-const { NotebookControl } = require("../../lib/notebook-control");
-const { notebookTools } = require("../../lib/notebook-tools");
-const Registry = require("../../lib/notebook-document-registry");
-const AdapterService = require("../../lib/jupyter-adapter");
+const { NotebookControl } = require("../../lib/execution/notebook-control");
+const { notebookTools } = require("../../lib/integrations/notebook-tools");
+const Registry = require("../../lib/document/notebook-document-registry");
+const AdapterService = require("../../lib/integrations/jupyter-adapter");
 
 describe("live notebook MCP control", () => {
   let registry, control, editors, directory, host;

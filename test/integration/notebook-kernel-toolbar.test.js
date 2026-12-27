@@ -216,7 +216,7 @@ describe("notebook kernel toolbar", () => {
   });
 
   it("keeps identical provider registrations distinct during toolbar dispatch", (t) => {
-    const notebookKernel = require("../../lib/notebook-kernel");
+    const notebookKernel = require("../../lib/execution/notebook-kernel");
     const provider = makeProvider(t, session("shared", 1));
     const older = publish(provider);
     const previous = notebookKernel.getEdge();

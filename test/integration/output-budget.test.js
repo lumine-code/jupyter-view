@@ -5,7 +5,7 @@ describe("notebook kernel output accumulation budgets", () => {
   const output = (text) => ({ output_type: "stream", name: "stdout", text });
   beforeEach((t) => {
     cells = [];
-    budget = require("../../lib/output-budget");
+    budget = require("../../lib/output/output-budget");
     check = budget.assertOutput;
     accounting = new budget.OutputBudget(() => cells);
     t.mock.method(lumine.notifications, "addError", () => {});
@@ -14,7 +14,7 @@ describe("notebook kernel output accumulation budgets", () => {
     for (const cell of cells) cell.destroy();
   });
   function cell() {
-    const value = new (require("../../lib/cell-model"))({
+    const value = new (require("../../lib/cells/cell-model"))({
       id: String(cells.length),
       source: "",
       outputs: [],
@@ -44,7 +44,7 @@ describe("notebook kernel output accumulation budgets", () => {
     assert.equal(first.addOutput(output("later output")), false);
     assert.equal(lumine.notifications.addError.mock.callCount(), 1);
     const saved = first.toJSON();
-    const restored = new (require("../../lib/cell-model"))({
+    const restored = new (require("../../lib/cells/cell-model"))({
       source: "",
       outputs: saved.outputs,
       metadata: saved.metadata,

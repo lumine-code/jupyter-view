@@ -1,6 +1,6 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
-const PresentationFrames = require("../../lib/presentation-frames");
+const PresentationFrames = require("../../lib/presentation/presentation-frames");
 
 describe("Notebook presentation frames", () => {
   function nativeWindow(t) {

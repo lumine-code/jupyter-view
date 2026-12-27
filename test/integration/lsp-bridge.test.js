@@ -1,7 +1,7 @@
 const { describe, afterEach, it, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const { Emitter } = require("lumine");
-const { LspBridgeManager } = require("../../lib/lsp-bridge");
+const { LspBridgeManager } = require("../../lib/integrations/lsp-bridge");
 const main = require("../../lib/main");
 
 // The language-server bridge against fakes: a fake ide records the

@@ -54,9 +54,9 @@ describe("notebook persistence and ownership", () => {
       await grammarPackage.resourceLoadPromise;
     }
     NotebookDocument = require("../../lib/notebook-document");
-    NotebookDocumentRegistry = require("../../lib/notebook-document-registry");
+    NotebookDocumentRegistry = require("../../lib/document/notebook-document-registry");
     JupyterNotebookEditor = require("../../lib/jupyter-notebook-editor");
-    CellModel = require("../../lib/cell-model");
+    CellModel = require("../../lib/cells/cell-model");
     // Atomic saves resolve symlinks and Windows 8.3 aliases. Match the same
     // physical directory when scoping fault injection to our fixture files.
     directory = await fs.promises.realpath(
@@ -354,7 +354,7 @@ describe("notebook persistence and ownership", () => {
     const editor = new JupyterNotebookEditor(document);
     editors.push(editor);
     await editor._sourceEditorSetupPromise;
-    const AdapterService = require("../../lib/jupyter-adapter");
+    const AdapterService = require("../../lib/integrations/jupyter-adapter");
     const service = new AdapterService();
     const first = service.getAdapterForItem(editor);
     const second = service.getAdapterForItem(editor);

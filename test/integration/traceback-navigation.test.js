@@ -1,6 +1,6 @@
 const { describe, beforeEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const navigation = require("../../lib/traceback-navigation");
+const navigation = require("../../lib/output/traceback-navigation");
 
 describe("notebook traceback provenance", () => {
   let document_;

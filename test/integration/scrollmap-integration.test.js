@@ -1,6 +1,6 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
-const NotebookScrollmap = require("../../lib/scrollmap-integration");
+const NotebookScrollmap = require("../../lib/integrations/scrollmap-integration");
 
 const { normalizeLinterSeverity } = NotebookScrollmap;
 

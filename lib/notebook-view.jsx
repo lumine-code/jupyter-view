@@ -6,14 +6,14 @@
 const etch = require("@lumine-code/etch");
 etch.setScheduler(lumine.views);
 const { CompositeDisposable, Disposable } = require("lumine");
-const CellView = require("./cell-view");
-const CellViewport = require("./cell-viewport");
-const notebookIcon = require("./notebook-icon");
-const notebookKernel = require("./notebook-kernel");
-const PresentationFrames = require("./presentation-frames");
+const CellView = require("./cells/cell-view");
+const CellViewport = require("./cells/cell-viewport");
+const notebookIcon = require("./presentation/notebook-icon");
+const notebookKernel = require("./execution/notebook-kernel");
+const PresentationFrames = require("./presentation/presentation-frames");
 const { setTimeout: scheduleFocusReset, clearTimeout: cancelFocusReset } = require("node:timers");
-const { hasCellDrag, inspectCellDrag, readCellDrag } = require("./cell-drag");
-const { getGrammarForLanguage, getNotebookLanguage } = require("./notebook-language");
+const { hasCellDrag, inspectCellDrag, readCellDrag } = require("./cells/cell-drag");
+const { getGrammarForLanguage, getNotebookLanguage } = require("./document/notebook-language");
 
 const CELL_TYPES = [
   { value: "code", label: "Code" },

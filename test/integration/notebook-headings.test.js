@@ -14,7 +14,7 @@ describe("source-backed notebook headings", () => {
         throw new Error("Whole source read");
       },
     };
-    const headings = require("../../lib/notebook-headings").collectHeadings([cell], {
+    const headings = require("../../lib/document/notebook-headings").collectHeadings([cell], {
       budgetMs: Infinity,
     });
     assert.equal(headings.length, 2);
@@ -28,7 +28,7 @@ describe("source-backed notebook headings", () => {
     const buffer = new TextBuffer("# One\n# Two\n# Three\n");
     const source = buffer.getTextSnapshot();
     buffer.destroy();
-    const headings = require("../../lib/notebook-headings").collectHeadings(
+    const headings = require("../../lib/document/notebook-headings").collectHeadings(
       [{ type: "markdown", getSourceSnapshot: () => source }],
       { maxHeadings: 2, budgetMs: Infinity },
     );

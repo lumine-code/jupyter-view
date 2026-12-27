@@ -9,7 +9,7 @@ describe("notebook metadata", () => {
       const pack = await lumine.packages.activatePackage(name);
       await pack.resourceLoadPromise;
     }
-    const Registry = require("../../lib/notebook-document-registry");
+    const Registry = require("../../lib/document/notebook-document-registry");
     registry = new Registry();
     editor = await registry.buildEditor(null);
     await editor._sourceEditorSetupPromise;

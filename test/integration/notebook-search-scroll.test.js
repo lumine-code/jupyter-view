@@ -1,7 +1,7 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
 const { TextBuffer } = require("lumine");
-const NotebookSearchAdapter = require("../../lib/notebook-search");
+const NotebookSearchAdapter = require("../../lib/document/notebook-search");
 
 describe("notebook search scrolling", () => {
   let adapter, editor;

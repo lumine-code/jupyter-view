@@ -12,7 +12,7 @@
 
 const etch = require("@lumine-code/etch");
 const Anser = require("anser");
-const outputRenderer = require("./output-renderer");
+const outputRenderer = require("../output-renderer");
 const { optionsForOutput } = require("./traceback-navigation");
 
 function asText(value) {

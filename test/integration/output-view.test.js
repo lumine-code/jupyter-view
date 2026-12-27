@@ -1,9 +1,9 @@
 const { describe, afterEach, it, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const etch = require("@lumine-code/etch");
-const OutputView = require("../../lib/output-view");
+const OutputView = require("../../lib/output/output-view");
 const outputRenderer = require("../../lib/output-renderer");
-const navigation = require("../../lib/traceback-navigation");
+const navigation = require("../../lib/output/traceback-navigation");
 
 // Rendering lives in jupyter-repl now, behind the `jupyter.output` service:
 // one implementation for the whole family, exercised by that package's own

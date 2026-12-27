@@ -4,13 +4,13 @@ const {
   createAutocompleteWatch,
   consumeAutocompleteWatchEditor,
   watchCellEditor,
-} = require("../../lib/autocomplete-watch");
+} = require("../../lib/integrations/autocomplete-watch");
 
 // Cell editors are not workspace pane items, so autocomplete never finds them
 // on its own; this watcher hands them over through the
 // `autocomplete.watch-editor` service. Editors and the service arrive in either
 // order, and each side can go away first.
-describe("lib/autocomplete-watch", () => {
+describe("lib/integrations/autocomplete-watch", () => {
   let watches;
   let serviceDisposable;
   let ownership;

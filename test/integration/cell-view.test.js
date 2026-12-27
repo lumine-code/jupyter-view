@@ -1,7 +1,7 @@
 const { describe, it, afterEach, beforeEach } = require("node:test");
 const assert = require("node:assert/strict");
 const etch = require("@lumine-code/etch");
-const CellView = require("../../lib/cell-view");
+const CellView = require("../../lib/cells/cell-view");
 
 // The cell view kept a cache of its own DOM nodes and a copy of every value it
 // had rendered, so an update could patch only what changed. Etch's diff does

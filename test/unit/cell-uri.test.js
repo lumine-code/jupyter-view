@@ -1,7 +1,7 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 const path = require("path");
-const { buildCellUri, parseCellUri, CELL_SCHEME } = require("../../lib/cell-uri");
+const { buildCellUri, parseCellUri, CELL_SCHEME } = require("../../lib/cells/cell-uri");
 
 // This vocabulary must stay byte-identical to ide's: the hub mints the
 // URIs, this package's opener resolves them, and the two never compare notes.

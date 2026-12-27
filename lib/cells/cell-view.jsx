@@ -5,15 +5,15 @@
 
 const etch = require("@lumine-code/etch");
 const { CompositeDisposable } = require("lumine");
-const OutputView = require("./output-view");
+const OutputView = require("../output/output-view");
 const Anser = require("anser");
-const notebookIcon = require("./notebook-icon");
-const { renderMarkdown } = require("./markdown");
+const notebookIcon = require("../presentation/notebook-icon");
+const { renderMarkdown } = require("../presentation/markdown");
 const {
   getGrammarScopesForLanguage,
   languageIdForGrammar,
   normalizeLanguage,
-} = require("./notebook-language");
+} = require("../document/notebook-language");
 const { CellMagicPrefix, languageForMagic } = require("./cell-magic");
 const { writeCellDrag } = require("./cell-drag");
 const cellSource = require("./cell-source");
@@ -594,13 +594,17 @@ class CellView {
 
     // Markdown prose is checked in its decoded editor buffer. Code and raw
     // cells only render diagnostics from the notebook's source and servers.
-    this.linterRegistration = require("./linter-editors").addLinterEditor(this.editor, {
-      lint: cell.type === "markdown",
-    });
+    this.linterRegistration = require("../integrations/linter-editors").addLinterEditor(
+      this.editor,
+      {
+        lint: cell.type === "markdown",
+      },
+    );
 
     // Cell editors aren't workspace pane items, so autocomplete has to be
     // asked to watch them explicitly.
-    this.autocompleteWatchDisposable = require("./autocomplete-watch").watchCellEditor(this.editor);
+    this.autocompleteWatchDisposable =
+      require("../integrations/autocomplete-watch").watchCellEditor(this.editor);
 
     // A grammar assigned from outside — the grammar selector — becomes the
     // cell's own language; applyGrammar's assignments are guarded off.

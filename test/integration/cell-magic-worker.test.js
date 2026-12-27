@@ -23,7 +23,7 @@ describe("Notebook cell syntax in the worker", () => {
     lumine.grammars.syntaxExecution = execution;
   });
   function mount(source) {
-    const CellView = require("../../lib/cell-view");
+    const CellView = require("../../lib/cells/cell-view");
     view = new CellView({
       cell: { id: "worker-magic", type: "code", source, outputs: [], metadata: {} },
       index: 0,

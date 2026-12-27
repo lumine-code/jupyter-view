@@ -5,7 +5,7 @@ const { TextBuffer } = require("lumine");
 describe("snapshot notebook search", () => {
   let adapter, document, editors;
   function setup(sources, mounted = true) {
-    const CellModel = require("../../lib/cell-model"),
+    const CellModel = require("../../lib/cells/cell-model"),
       Document = require("../../lib/notebook-document");
     document = new Document();
     document.cells = sources.map(
@@ -32,7 +32,7 @@ describe("snapshot notebook search", () => {
       },
       view: { cellViews, getCellView: (id) => cellViews.get(id), setMode() {}, scrollToCell() {} },
     };
-    adapter = new (require("../../lib/notebook-search"))(notebook);
+    adapter = new (require("../../lib/document/notebook-search"))(notebook);
     return notebook;
   }
   const query = (regex) => ({

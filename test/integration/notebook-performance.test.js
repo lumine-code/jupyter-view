@@ -4,7 +4,7 @@ const fs = require("fs");
 const os = require("os");
 const path = require("path");
 const NotebookDocument = require("../../lib/notebook-document");
-const NotebookDocumentRegistry = require("../../lib/notebook-document-registry");
+const NotebookDocumentRegistry = require("../../lib/document/notebook-document-registry");
 const JupyterNotebookEditor = require("../../lib/jupyter-notebook-editor");
 const main = require("../../lib/main");
 
@@ -442,7 +442,7 @@ describe("large notebook performance fixture", () => {
     const document = new NotebookDocument(null);
     await document.initialize();
     const template = document.getCell(0);
-    const CellModel = require("../../lib/cell-model");
+    const CellModel = require("../../lib/cells/cell-model");
     const oneMegabyte = "x".repeat(1024 * 1024);
     template.outputs = Array.from({ length: 50 }, () => ({
       output_type: "display_data",

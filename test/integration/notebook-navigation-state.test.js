@@ -46,7 +46,7 @@ describe("notebook navigation snapshots and state changes", () => {
     visible = [0, 1];
     t.mock.method(editor, "getVisibleNavigationCellIndexes", () => visible);
     editor.subscribeToDocument();
-    scan = t.mock.method(require("../../lib/notebook-headings"), "collectHeadings");
+    scan = t.mock.method(require("../../lib/document/notebook-headings"), "collectHeadings");
     publish = t.mock.fn();
     subscriptions.add(editor.observeNavigationHeaders(publish));
     flush();
@@ -168,7 +168,7 @@ describe("notebook navigation snapshots and state changes", () => {
   });
 
   it("keeps scrollmap entries and marker indexes alive across state-only notifications", (t) => {
-    const NotebookScrollmap = require("../../lib/scrollmap-integration");
+    const NotebookScrollmap = require("../../lib/integrations/scrollmap-integration");
     t.mock.method(NotebookScrollmap.prototype, "insertScrollmap", () => {});
     t.mock.method(NotebookScrollmap.prototype, "attachSelectionListener", () => {});
     t.mock.method(NotebookScrollmap.prototype, "scheduleUpdateAfterLoad", () => {});

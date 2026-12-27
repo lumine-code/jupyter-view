@@ -46,7 +46,7 @@ describe("canonical notebook source snapshots", () => {
   }
 
   function holdInitialProjection(testContext, text) {
-    const codec = require("../../lib/notebook-json");
+    const codec = require("../../lib/document/notebook-json");
     const encode = codec.stringifySource;
     const started = Promise.withResolvers();
     const release = Promise.withResolvers();
@@ -155,7 +155,7 @@ describe("canonical notebook source snapshots", () => {
     let text = source("x".repeat(32768));
     while (text.canMaterialize()) text = text.replace(text.length, text.length, text);
     buffer.setTextInRange(buffer.getRange(), text);
-    const { CellMagicPrefix, rootRanges } = require("../../lib/cell-magic");
+    const { CellMagicPrefix, rootRanges } = require("../../lib/cells/cell-magic");
     const prefix = new CellMagicPrefix(buffer);
     testContext.mock.method(buffer, "lineForRow", () => {
       throw new Error("Whole first line");
@@ -176,7 +176,7 @@ describe("canonical notebook source snapshots", () => {
     let text = source("x".repeat(32768));
     while (text.canMaterialize()) text = text.replace(text.length, text.length, text);
     text = text.replace(text.length, text.length, "\r\n😀\r\n");
-    const cell = new (require("../../lib/cell-model"))({
+    const cell = new (require("../../lib/cells/cell-model"))({
       id: "large-mounted",
       source: text,
       metadata: { vscode: { languageId: lumine.grammars.nullGrammar.scopeName } },
@@ -184,7 +184,7 @@ describe("canonical notebook source snapshots", () => {
     testContext.mock.getter(cell, "source", () => {
       throw new Error("Whole source getter");
     });
-    const view = new (require("../../lib/cell-view"))({
+    const view = new (require("../../lib/cells/cell-view"))({
       cell,
       index: 0,
       active: true,
@@ -207,7 +207,7 @@ describe("canonical notebook source snapshots", () => {
   it("preserves edits and queued history captured while an earlier projection is preparing", async (testContext) => {
     const original = source("ab".repeat(100000));
     const { document, editor, controller } = await setup(original);
-    const codec = require("../../lib/notebook-json");
+    const codec = require("../../lib/document/notebook-json");
     const encode = codec.stringifySource;
     let release;
     const barrier = new Promise((resolve) => {

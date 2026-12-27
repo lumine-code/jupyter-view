@@ -15,9 +15,9 @@ describe("Notebook registration helper ownership", () => {
     if (lumine.packages.isPackageLoaded("jupyter-view"))
       await lumine.packages.unloadPackage("jupyter-view");
     const firstRequire = createRequire(path.join(packagePath, "package.json"));
-    const linter = firstRequire("./lib/linter-editors");
-    const autocomplete = firstRequire("./lib/autocomplete-watch");
-    const Registry = firstRequire("./lib/notebook-document-registry");
+    const linter = firstRequire("./lib/integrations/linter-editors");
+    const autocomplete = firstRequire("./lib/integrations/autocomplete-watch");
+    const Registry = firstRequire("./lib/document/notebook-document-registry");
     assert.equal(linter, Registry.linterEditors);
     assert.equal(autocomplete, Registry.autocompleteWatch);
     assert.deepEqual(Object.keys(Registry), []);
@@ -42,9 +42,15 @@ describe("Notebook registration helper ownership", () => {
     await lumine.packages.unloadPackage("jupyter-view");
     const current = await lumine.packages.activatePackage("jupyter-view");
     const currentRequire = createRequire(path.join(current.path, "package.json"));
-    const CurrentRegistry = currentRequire("./lib/notebook-document-registry");
-    assert.equal(currentRequire("./lib/linter-editors"), CurrentRegistry.linterEditors);
-    assert.equal(currentRequire("./lib/autocomplete-watch"), CurrentRegistry.autocompleteWatch);
+    const CurrentRegistry = currentRequire("./lib/document/notebook-document-registry");
+    assert.equal(
+      currentRequire("./lib/integrations/linter-editors"),
+      CurrentRegistry.linterEditors,
+    );
+    assert.equal(
+      currentRequire("./lib/integrations/autocomplete-watch"),
+      CurrentRegistry.autocompleteWatch,
+    );
     assert.notEqual(CurrentRegistry, Registry);
     assert.notEqual(CurrentRegistry.linterEditors.LinterEditors, linter.LinterEditors);
     assert.notEqual(

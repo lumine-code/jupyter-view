@@ -1,6 +1,6 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
-const CellModel = require("../lib/cell-model");
+const CellModel = require("../lib/cells/cell-model");
 const NotebookDocument = require("../lib/notebook-document");
 const JupyterNotebookEditor = require("../lib/jupyter-notebook-editor");
 

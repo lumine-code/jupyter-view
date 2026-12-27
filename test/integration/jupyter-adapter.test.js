@@ -2,7 +2,7 @@ const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
 const NotebookDocument = require("../../lib/notebook-document");
 const JupyterNotebookEditor = require("../../lib/jupyter-notebook-editor");
-const JupyterAdapterService = require("../../lib/jupyter-adapter");
+const JupyterAdapterService = require("../../lib/integrations/jupyter-adapter");
 
 describe("jupyter adapter kernel language", () => {
   let document_;

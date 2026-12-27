@@ -4,13 +4,13 @@ const {
   createLinterEditors,
   consumeLinterEditors,
   addLinterEditor,
-} = require("../../lib/linter-editors");
+} = require("../../lib/integrations/linter-editors");
 
 // The notebook's source editor is not a pane item, so the linter never
 // discovers it on its own; this holder hands it over through the
 // `linter.editors` service. Editors and the service arrive in either order,
 // and each side can go away first.
-describe("lib/linter-editors", () => {
+describe("lib/integrations/linter-editors", () => {
   let registrations;
   let serviceDisposable;
   let ownership;
@@ -187,7 +187,7 @@ describe("lib/linter-editors", () => {
   });
 
   it("ignores an old provider lease after its registry is destroyed and reused", () => {
-    const { LinterEditors } = require("../../lib/linter-editors");
+    const { LinterEditors } = require("../../lib/integrations/linter-editors");
     const registry = new LinterEditors();
     const editor = buildEditor();
     registry.add(editor);

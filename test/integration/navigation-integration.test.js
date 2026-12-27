@@ -74,7 +74,10 @@ describe("notebook navigation-panel integration", () => {
       const tree = navigation.navigationTree;
       const headers = navigation.headers;
       const rows = [...tree.element.querySelectorAll(".navigation-block")];
-      const scan = t.mock.method(require("../../lib/notebook-headings"), "collectHeadings");
+      const scan = t.mock.method(
+        require("../../lib/document/notebook-headings"),
+        "collectHeadings",
+      );
       const build = t.mock.method(navigation.adapterManager, "buildHeaders");
       const update = t.mock.method(tree, "update");
 

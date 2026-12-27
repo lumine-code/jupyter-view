@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("fs");
 const os = require("os");
 const path = require("path");
-const NotebookDocumentRegistry = require("../../lib/notebook-document-registry");
+const NotebookDocumentRegistry = require("../../lib/document/notebook-document-registry");
 const main = require("../../lib/main");
 
 describe("package restoration lifecycle", () => {
@@ -88,7 +88,7 @@ describe("package restoration lifecycle", () => {
       const state = JSON.parse(JSON.stringify(await lumine.captureState()));
       const savedDocuments = state.documentStates["jupyter-view"].documents;
       assert.deepEqual(Object.keys(savedDocuments), [documentId]);
-      const { fromNotebook } = require("../../lib/cell-source");
+      const { fromNotebook } = require("../../lib/cells/cell-source");
       assert.deepEqual(
         savedDocuments[documentId].notebookData.cells.map((cell) => fromNotebook(cell).toString()),
         ["first = 1", "second = 2"],

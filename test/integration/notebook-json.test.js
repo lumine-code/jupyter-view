@@ -15,7 +15,7 @@ describe("notebook source JSON codec", () => {
       fs.rmdirSync(directory);
     }
   });
-  const codec = () => require("../../lib/notebook-json");
+  const codec = () => require("../../lib/document/notebook-json");
   const root = (text) => {
     const buffer = new TextBuffer(text);
     const source = buffer.getTextSnapshot();

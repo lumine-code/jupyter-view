@@ -4,7 +4,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const NotebookDocument = require("../../lib/notebook-document");
-const NotebookDocumentRegistry = require("../../lib/notebook-document-registry");
+const NotebookDocumentRegistry = require("../../lib/document/notebook-document-registry");
 const JupyterNotebookEditor = require("../../lib/jupyter-notebook-editor");
 
 function notebook(source = "zażółć") {
@@ -207,7 +207,7 @@ describe("notebook file format identity", () => {
     const original = "earlier revision";
     const sourceEditor = await openFile(withLineEndings(notebook(original), "\n"));
     const replacement = await pauseFileReplacement(t);
-    const codec = require("../../lib/notebook-json");
+    const codec = require("../../lib/document/notebook-json");
     const parseSource = codec.parseSource;
     let resumeParsing;
     const barrier = new Promise((resolve) => (resumeParsing = resolve));

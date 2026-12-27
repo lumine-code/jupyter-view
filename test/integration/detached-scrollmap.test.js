@@ -18,7 +18,7 @@ describe("Notebook scrollbar measurement across windows", () => {
     element.append(cellsContainer);
     const item = { element, getTitle: () => "Notebook measurement" };
     await lumine.workspace.open(item);
-    const PresentationFrames = require("../../lib/presentation-frames");
+    const PresentationFrames = require("../../lib/presentation/presentation-frames");
     frames = new PresentationFrames(element);
     registration = lumine.views.addWindowParticipant(element, frames);
     const editor = {
@@ -37,7 +37,7 @@ describe("Notebook scrollbar measurement across windows", () => {
         this.element.remove();
       }
     }
-    const NotebookScrollmap = require("../../lib/scrollmap-integration");
+    const NotebookScrollmap = require("../../lib/integrations/scrollmap-integration");
     map = new NotebookScrollmap(editor, Widget);
     const observer = map.resizeObserver;
     const disconnect = t.mock.method(observer, "disconnect");

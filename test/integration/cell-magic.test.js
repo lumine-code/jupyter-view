@@ -41,7 +41,7 @@ describe("notebook cell magic syntax", () => {
     ]) {
       await lumine.packages.activatePackage(name);
     }
-    CellView = require("../../lib/cell-view");
+    CellView = require("../../lib/cells/cell-view");
   });
 
   afterEach(() => view?.destroy());
@@ -188,7 +188,7 @@ describe("notebook cell magic syntax", () => {
   });
 
   it("does not scan magic prefixes for a cell restored with None", (t) => {
-    const { CellMagicPrefix } = require("../../lib/cell-magic");
+    const { CellMagicPrefix } = require("../../lib/cells/cell-magic");
     const prefix = t.mock.method(CellMagicPrefix.prototype, "get");
     const editor = mount("\n\n%%html\n<b>source</b>\n", {
       metadata: { vscode: { languageId: lumine.grammars.nullGrammar.scopeName } },

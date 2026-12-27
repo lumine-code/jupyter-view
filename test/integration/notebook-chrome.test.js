@@ -1,6 +1,6 @@
 const { describe, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { NotebookChrome, showChrome } = require("../../lib/notebook-chrome");
+const { NotebookChrome, showChrome } = require("../../lib/presentation/notebook-chrome");
 
 // The pane's loading and failure states were HTML strings assigned to the
 // container's innerHTML, and the failure one interpolated the error message —

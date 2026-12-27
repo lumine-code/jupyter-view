@@ -15,7 +15,7 @@ describe("untitled notebook file state", () => {
       const grammarPackage = await lumine.packages.activatePackage(name);
       await grammarPackage.resourceLoadPromise;
     }
-    NotebookDocumentRegistry = require("../../lib/notebook-document-registry");
+    NotebookDocumentRegistry = require("../../lib/document/notebook-document-registry");
     directory = fs.mkdtempSync(path.join(os.tmpdir(), "notebook-untitled-state-"));
     registries = [];
     editors = [];

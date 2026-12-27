@@ -38,12 +38,13 @@ describe("notebook service bootstrap", () => {
     const service = pack.mainModule.provideJupyterAdapter();
     assert.equal(service.handlesItem({}), false);
     assert.equal(service.getAdapterForItem(null), null);
-    assert.equal(requests("./jupyter-adapter"), 0);
+    assert.equal(requests("./integrations/jupyter-adapter"), 0);
     const item = new (class JupyterNotebookEditor {})();
     assert.equal(service.handlesItem(item), true);
     assert.equal(service.handlesItem(item), true);
-    assert.equal(requests("./jupyter-adapter"), 1);
-    assert.equal(requests("./notebook-execution-adapter"), 0);
+    assert.equal(requests("./integrations/jupyter-adapter"), 1);
+    assert.equal(requests("./execution/notebook-execution-adapter"), 0);
+    assert.equal(requests("../execution/notebook-execution-adapter"), 0);
   });
 
   it("waits for the first notebook and tracks changes that precede the first request", () => {

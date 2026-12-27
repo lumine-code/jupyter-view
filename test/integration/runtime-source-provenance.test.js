@@ -20,7 +20,7 @@ describe("executed notebook definition provenance", () => {
   }
 
   beforeEach((t) => {
-    navigation = require("../../lib/traceback-navigation");
+    navigation = require("../../lib/output/traceback-navigation");
     events = new Emitter();
     documentEvents = new Emitter();
     document_ = {
@@ -49,7 +49,7 @@ describe("executed notebook definition provenance", () => {
   });
 
   it("exposes an adapter link to the stable cell id after cell reordering", async () => {
-    const JupyterAdapterService = require("../../lib/jupyter-adapter");
+    const JupyterAdapterService = require("../../lib/integrations/jupyter-adapter");
     editor.constructor = { name: "JupyterNotebookEditor" };
     const adapter = new JupyterAdapterService().getAdapterForItem(editor);
     document_.cells.reverse();

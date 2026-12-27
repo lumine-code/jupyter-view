@@ -42,11 +42,11 @@ describe("notebook lifecycle under repeated use", () => {
       }
       // Earlier suites may unload the package. Resolve this generation after
       // resources are ready rather than keeping constructors from spec loading.
-      const Registry = require("../../lib/notebook-document-registry");
+      const Registry = require("../../lib/document/notebook-document-registry");
       const NotebookEditor = require("../../lib/jupyter-notebook-editor");
       const NotebookView = require("../../lib/notebook-view");
-      const AdapterService = require("../../lib/jupyter-adapter");
-      const { LinterEditors } = require("../../lib/linter-editors");
+      const AdapterService = require("../../lib/integrations/jupyter-adapter");
+      const { LinterEditors } = require("../../lib/integrations/linter-editors");
       const outputRenderer = require("../../lib/output-renderer");
       const directory = await fs.promises.realpath(
         await fs.promises.mkdtemp(path.join(os.tmpdir(), "notebook-lifecycle-soak-")),

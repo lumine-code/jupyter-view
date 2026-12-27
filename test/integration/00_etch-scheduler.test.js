@@ -1,7 +1,7 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
 const etch = require("@lumine-code/etch");
-const { NotebookChrome } = require("../../lib/notebook-chrome");
+const { NotebookChrome } = require("../../lib/presentation/notebook-chrome");
 
 // Capture the loading chrome's own import boundary before the full notebook
 // view can configure this Etch copy and hide an earlier unscheduled render.

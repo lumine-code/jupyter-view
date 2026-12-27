@@ -7,7 +7,7 @@ const {
   inferLanguageFromKernelName,
   languageIdForGrammar,
   normalizeLanguage,
-} = require("../../lib/notebook-language");
+} = require("../../lib/document/notebook-language");
 
 // The persistence contract for per-cell grammars: whatever id
 // languageIdForGrammar hands out, getGrammarForLanguage must resolve back to

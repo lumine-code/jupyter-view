@@ -2,7 +2,7 @@ const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
 const NotebookDocument = require("../../lib/notebook-document");
 const JupyterNotebookEditor = require("../../lib/jupyter-notebook-editor");
-const { cellDragTypeForDocument, readCellDrag } = require("../../lib/cell-drag");
+const { cellDragTypeForDocument, readCellDrag } = require("../../lib/cells/cell-drag");
 
 class TestDataTransfer {
   constructor() {

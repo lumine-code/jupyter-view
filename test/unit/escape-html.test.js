@@ -1,6 +1,6 @@
 const { describe, it } = require("node:test");
 const assert = require("node:assert/strict");
-const { escapeHtml } = require("../../lib/markdown");
+const { escapeHtml } = require("../../lib/presentation/markdown");
 
 describe("escapeHtml", () => {
   it("escapes the HTML-significant characters", () => {

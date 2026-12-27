@@ -6,7 +6,7 @@ const vm = require("node:vm");
 
 describe("the notebook document registry bootstrap", () => {
   it("preserves recovered cells when another snapshot starts before hydration completes", async () => {
-    const Registry = require("../../lib/notebook-document-registry");
+    const Registry = require("../../lib/document/notebook-document-registry");
     const source = new Registry();
     const registry = new Registry();
     try {
@@ -31,7 +31,7 @@ describe("the notebook document registry bootstrap", () => {
   });
 
   it("hydrates recovery records without replacing a live document or its registry", async () => {
-    const Registry = require("../../lib/notebook-document-registry");
+    const Registry = require("../../lib/document/notebook-document-registry");
     const registry = new Registry();
     try {
       const document = await registry.createUntitledDocument();
@@ -47,7 +47,7 @@ describe("the notebook document registry bootstrap", () => {
   });
 
   it("keeps document models and views unloaded until a notebook is requested", async (t) => {
-    const filename = path.join(__dirname, "../../lib/notebook-document-registry.js");
+    const filename = path.join(__dirname, "../../lib/document/notebook-document-registry.js");
     const isolatedModule = { exports: {} };
     const requested = [];
     vm.runInNewContext(fs.readFileSync(filename, "utf8"), {
@@ -95,14 +95,14 @@ describe("the notebook execution service bootstrap", () => {
     const isolatedModule = { exports: {} };
     const isolatedRequire = (request) => {
       requested.push(request);
-      if (request === "./jupyter-notebook-editor") return Editor;
-      if (request === "./notebook-execution-adapter") return ExecutionAdapter;
+      if (request === "../jupyter-notebook-editor") return Editor;
+      if (request === "../execution/notebook-execution-adapter") return ExecutionAdapter;
       throw new Error(`Unexpected module: ${request}`);
     };
     isolatedRequire.resolve = (request) => request;
-    isolatedRequire.cache = { "./jupyter-notebook-editor": { exports: Editor } };
+    isolatedRequire.cache = { "../jupyter-notebook-editor": { exports: Editor } };
     vm.runInNewContext(
-      fs.readFileSync(path.join(__dirname, "../../lib/jupyter-adapter.js"), "utf8"),
+      fs.readFileSync(path.join(__dirname, "../../lib/integrations/jupyter-adapter.js"), "utf8"),
       {
         module: isolatedModule,
         lumine: { workspace: { getCenter: () => ({ getActivePaneItem: () => null }) } },
@@ -132,6 +132,6 @@ describe("the notebook execution service bootstrap", () => {
     const adapter = service.getAdapterForItem(notebook);
     assert.ok(adapter instanceof ExecutionAdapter);
     assert.equal(adapter.editor, notebook);
-    assert.deepEqual(requested, ["./notebook-execution-adapter"]);
+    assert.deepEqual(requested, ["../execution/notebook-execution-adapter"]);
   });
 });

@@ -171,7 +171,7 @@ describe("notebook execution requests and provider lifecycle", () => {
   it("does not execute targets if the document changes during target collection", async (t) => {
     const execution = runtime(t);
     publish("jupyter.execution", execution);
-    const Adapter = require("../../lib/notebook-execution-adapter");
+    const Adapter = require("../../lib/execution/notebook-execution-adapter");
     const getRunTargets = Adapter.prototype.getRunTargets;
     t.mock.method(Adapter.prototype, "getRunTargets", function (scope) {
       const targets = getRunTargets.call(this, scope);
@@ -259,7 +259,7 @@ describe("notebook execution requests and provider lifecycle", () => {
 
   it("renders through the previous live provider when the newest renderer retires", (t) => {
     const etch = require("@lumine-code/etch");
-    const OutputView = require("../../lib/output-view");
+    const OutputView = require("../../lib/output/output-view");
     const renderer = (label) => ({
       normalizeOutput: (output) => output,
       renderDisplay: () => etch.dom("span", null, label),
@@ -296,7 +296,7 @@ describe("notebook execution requests and provider lifecycle", () => {
     const expected = withSurvivor ? "surviving renderer" : "stored output";
     it(`renders ${expected} while an earlier cleanup withdraws the output provider`, async (t) => {
       const etch = require("@lumine-code/etch");
-      const OutputView = require("../../lib/output-view");
+      const OutputView = require("../../lib/output/output-view");
       const outputRenderer = require("../../lib/output-renderer");
       const hub = lumine.packages.serviceHub;
       const survivor = {

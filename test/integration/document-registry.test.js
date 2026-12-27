@@ -1,6 +1,6 @@
 const { describe, beforeEach, afterEach, it } = require("node:test");
 const assert = require("node:assert/strict");
-const NotebookDocumentRegistry = require("../../lib/notebook-document-registry");
+const NotebookDocumentRegistry = require("../../lib/document/notebook-document-registry");
 
 // The registry is observable so a consumer — the language-server bridge feeding notebooks to
 // language servers — can follow documents opening and closing instead of
