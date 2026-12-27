@@ -46,6 +46,45 @@ describe("notebook service bootstrap", () => {
     assert.equal(requests("./notebook-execution-adapter"), 0);
   });
 
+  it("waits for the first notebook and tracks changes that precede the first request", () => {
+    const main = pack.mainModule;
+    const service = main.provideJupyterNotebook();
+    main.provideMcpTools();
+    assert.equal(main.notebookControl, null);
+    const document = {
+      id: "early-document",
+      filePath: null,
+      isDestroyed: () => false,
+      destroy() {
+        events.emit("destroy");
+      },
+    };
+    for (const method of [
+      "onDidChange",
+      "onDidLoad",
+      "onDidReload",
+      "onDidSave",
+      "onDidChangePath",
+      "onDidChangeFileState",
+      "onDidDestroy",
+    ]) {
+      document[method] = (callback) =>
+        events.on(method === "onDidDestroy" ? "destroy" : method, callback);
+    }
+    main.getDocumentRegistry()._registerDocument(document);
+    events.emit("onDidChange", { category: "history", reason: "edit", cellIds: [] });
+    assert.match(service.getNotebookRevision(document.id), /:source:1$/);
+    document.destroy();
+  });
+
+  it("retires an unused service before a subsequent activation can attach to it", async () => {
+    const old = pack.mainModule.provideJupyterNotebook();
+    await lumine.packages.deactivatePackage("jupyter-view");
+    await lumine.packages.activatePackage("jupyter-view");
+    assert.throws(() => old.listNotebooks(), /unloaded/);
+    await assert.rejects(old.getCellSnapshot(), /unloaded/);
+  });
+
   it("publishes callable services and observes source changes before loading requests", async () => {
     const main = pack.mainModule;
     const service = main.provideJupyterNotebook();
