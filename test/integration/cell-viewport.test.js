@@ -107,6 +107,74 @@ describe("large notebook cell viewport", () => {
     assert.deepEqual(layout(), before);
   });
 
+  it("fills distant previews on the first frame of a thumb jump and retires them again", async () => {
+    fixture({ count: 540, withOutput: false });
+    await visit(2);
+    const port = view.cellsContainer;
+    const target = cell(461);
+    const row = target.element;
+    const input = () => row.querySelector(".cell-source-preview");
+    const offset = () => row.getBoundingClientRect().top - port.getBoundingClientRect().top;
+    assert.ok(target.contentDeferred);
+    assert.equal(input().textContent, "");
+    assert.equal(row.querySelector(".cell-gutter"), null);
+    target.props.cell.source = "latest = 461\n".repeat(4);
+    await view.updateCells([target.props.cell.id], { sync: true });
+    const height = row.getBoundingClientRect().height;
+    port.scrollTop += offset() - 30;
+    await frame();
+    const visible = row.querySelector('.cell-source-preview, .line[data-screen-row="0"]');
+    assert.ok(visible?.checkVisibility({ contentVisibilityAuto: true, visibilityProperty: true }));
+    assert.ok(visible.textContent.includes("latest = 461"));
+    assert.ok(Math.abs(offset() - 30) <= 1);
+    assert.ok(Math.abs(row.getBoundingClientRect().height - height) <= 1);
+    assert.equal(row.querySelector(".cell-number").textContent, "462");
+    assert.equal(row.querySelector(".cell-gutter").draggable, true);
+    await until(() => target.editorElement?.isConnected);
+    assert.equal(target.editor.getText(), target.props.cell.source);
+    await visit(161);
+    await until(() => target.contentDeferred);
+    assert.equal(input().textContent, "");
+    assert.equal(target.editor, null);
+    assert.ok(Math.abs(row.getBoundingClientRect().height - height) <= 1);
+    // Move the same keyed element back into the viewport without a scroll event.
+    const cells = [...view.props.cells];
+    cells.splice(161, 0, ...cells.splice(461, 1));
+    await view.update({ cells });
+    assert.equal(cell(461).element, row);
+    assert.ok(row.textContent.includes("latest = 461"));
+  });
+
+  it("preserves gutter height, running prompts, outputs and cell order outside the viewport", async () => {
+    fixture({ count: 512, withOutput: false });
+    await visit(2);
+    const target = cell(440);
+    const row = target.element;
+    const model = target.props.cell;
+    view.cellsContainer.style.fontSize = "21px";
+    lumine.config.set("jupyter-view.input.maxHeight", 2);
+    await until(() => row.querySelector(".cell-source-preview").style.height === "2px");
+    const height = row.getBoundingClientRect().height;
+    target.setPreviewVisible(true);
+    assert.ok(Math.abs(row.getBoundingClientRect().height - height) <= 1);
+    target.setPreviewVisible(false);
+    model.status = "running";
+    view.updateCells([model.id], { sync: true });
+    assert.equal(row.querySelector(".execution-count").textContent, "[*]");
+    model.status = "idle";
+    model.outputs = [{ output_type: "stream", name: "stdout", text: "latest output" }];
+    view.updateCells([model.id], { sync: true });
+    assert.ok(row.querySelector(".cell-output-preview").textContent.includes("latest output"));
+    model.outputs = [];
+    const cells = view.props.cells.slice(0, -1);
+    cells.splice(180, 0, ...cells.splice(440, 1));
+    await view.update({ cells });
+    assert.equal(cell(440).element, row);
+    assert.equal(row.querySelector(".cell-number").textContent, "181");
+    assert.equal(row.querySelector(".cell-source-preview").textContent, model.source);
+    assert.equal(target.editor, null);
+  });
+
   it("releases offscreen fragments, controls and outputs and keeps the measured cell height", async () => {
     fixture();
     await visit(2);

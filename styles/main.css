@@ -283,6 +283,16 @@
   }
 
   /* Cell gutter (execution count and type indicator) */
+  .jupyter-cell[data-deferred-preview]::before {
+    /* A very low input maxHeight can make the number the taller column. */
+    content: "";
+    box-sizing: content-box;
+    height: 1lh;
+    padding-block: var(--jupyter-cell-padding);
+    font-family: var(--ui-font-family);
+    font-size: 0.75em;
+  }
+
   .cell-gutter {
     position: relative;
     /* Clip the running-hatch ::before (which overhangs by one tile) and

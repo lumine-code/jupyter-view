@@ -107,6 +107,7 @@ class CellView {
   constructor(props) {
     this.props = props;
     this.contentDeferred = Boolean(props.deferContent);
+    this.previewVisible = false;
     this.editorElement = null;
     this.editor = null;
     this._lastKnownSource = cellSource.forCell(props.cell);
@@ -387,6 +388,27 @@ class CellView {
     );
   }
 
+  get plainInput() {
+    const { cell } = this.props;
+    return (
+      this.contentDeferred &&
+      cell.type === "code" &&
+      cell.inputVisible !== false &&
+      !cell.outputIncomplete &&
+      (cell.outputVisible === false || !cell.outputs?.length)
+    );
+  }
+
+  get canDeferPreview() {
+    return (
+      this.props.deferPreview &&
+      !this.editor &&
+      this.plainInput &&
+      !this.getExecutionCountText() &&
+      !this.getRunTimeText(this.props.cell)
+    );
+  }
+
   render() {
     const cell = this.props.cell;
     const attributes = { "data-cell-id": cell.id };
@@ -404,12 +426,8 @@ class CellView {
 
     // An unmaterialized input with no visible output needs only one box.
     // Keep the content height independent of the cell's themed padding.
-    const estimateOnly =
-      this.contentDeferred &&
-      cell.type === "code" &&
-      cell.inputVisible !== false &&
-      !cell.outputIncomplete &&
-      !deferredOutputCount;
+    const compact = !this.previewVisible && this.canDeferPreview;
+    if (compact) attributes["data-deferred-preview"] = "";
 
     return (
       <div
@@ -422,14 +440,14 @@ class CellView {
             : {}
         }
       >
-        {this.renderGutter()}
-        {estimateOnly ? (
+        {compact ? null : this.renderGutter()}
+        {this.plainInput ? (
           <div
             key="estimate"
             className="cell-content cell-input cell-source-preview"
             style={{ ...this.previewSize(), boxSizing: "content-box" }}
           >
-            {this.previewSource()}
+            {compact ? null : this.previewSource()}
           </div>
         ) : (
           <div className="cell-content">
@@ -500,6 +518,12 @@ class CellView {
 
   get editorContainer() {
     return this.refs.editorHost ? this.refs.editorHost.element : null;
+  }
+
+  setPreviewVisible(visible) {
+    if (this.previewVisible === visible) return;
+    this.previewVisible = visible;
+    if (this.canDeferPreview) etch.updateSync(this);
   }
 
   allowContent() {

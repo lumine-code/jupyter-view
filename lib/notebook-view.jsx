@@ -21,6 +21,7 @@ const CELL_TYPES = [
   { value: "raw", label: "Raw" },
 ];
 const DEFERRED_CELL_THRESHOLD = 80;
+const DEFERRED_PREVIEW_THRESHOLD = 512;
 const KERNEL_BUTTONS = [
   ["interrupt", "Interrupt Kernel"],
   ["restart", "Restart Kernel"],
@@ -380,6 +381,8 @@ class NotebookView {
       notebookLanguage,
       cellSourceRevision: cell.sourceRevision || 0,
       deferContent: cellsArray.length >= DEFERRED_CELL_THRESHOLD && index !== activeCellIndex,
+      // Fill the top of a newly attached notebook before the first observer delivery.
+      deferPreview: this.deferPreviews && index >= DEFERRED_CELL_THRESHOLD,
       onCellSelect: (event) => this.handleCellSelect(index, event),
       onFocus: () => editor && editor.setActiveCell(index),
       onSourceChange: (source) => editor && editor.updateCellSource(index, source),
@@ -460,6 +463,10 @@ class NotebookView {
     return this.refs.cellsContainer || null;
   }
 
+  get deferPreviews() {
+    return this.props.cells?.length >= DEFERRED_PREVIEW_THRESHOLD;
+  }
+
   // A scrollbar jump can put the pointer over a new cell before the viewport
   // observer runs. Make the hover actions available during that same event.
   handleCellHover = (event) => {
@@ -524,6 +531,8 @@ class NotebookView {
       this.cellViewport.attach();
       this.setupCellDragAndDrop();
     }
+    // A structural edit can move a distant cell into view without scrolling.
+    this.cellViewport.revealPreviews();
   }
 
   addTooltip(element, options) {
