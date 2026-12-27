@@ -140,6 +140,9 @@ it(
         const second = performance.now() - start;
         inspectFrame();
         await settle(view, inspectFrame);
+        // Includes the three idle frames required by settle() after the
+        // second paint opportunity, plus any remaining viewport mounts.
+        const settled = performance.now() - start;
         assert.equal(port.clientWidth !== previousWidth, resize);
         assert.ok(pane.getActiveItem() === notebook);
         assert.equal(notebook.activeCellIndex, index);
@@ -147,7 +150,7 @@ it(
         for (const n of selection)
           assert.ok(view.getCellView("cell-" + n).element.classList.contains("selected"));
         assert.ok(view.element.contains(document.activeElement));
-        samples[resize ? "resized" : "sameWidth"].push({ sync, first, second });
+        samples[resize ? "resized" : "sameWidth"].push({ sync, first, second, settled });
       }
       assert.equal(blankFrameCount, 0);
       assert.ok(maxScrollDriftPx <= 1, "scroll drift in pixels: " + maxScrollDriftPx);
@@ -171,6 +174,7 @@ it(
         metrics[name + "SyncMs"] = median(values.map((s) => s.sync));
         metrics[name + "FirstFrameMs"] = median(values.map((s) => s.first));
         metrics[name + "SecondFrameMs"] = median(values.map((s) => s.second));
+        metrics[name + "SettledMs"] = median(values.map((s) => s.settled));
       }
       console.log(
         "LUMINE_PERF=" +
@@ -178,6 +182,7 @@ it(
             scenario: "notebook-return",
             metrics,
             parameters: { cellCount, samplesPerCase: samples.resized.length },
+            runs: samples,
           }),
       );
     } finally {
