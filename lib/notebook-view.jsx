@@ -7,6 +7,7 @@ const etch = require("@lumine-code/etch");
 etch.setScheduler(lumine.views);
 const { CompositeDisposable, Disposable } = require("lumine");
 const CellView = require("./cell-view");
+const CellViewport = require("./cell-viewport");
 const notebookIcon = require("./notebook-icon");
 const notebookKernel = require("./notebook-kernel");
 const PresentationFrames = require("./presentation-frames");
@@ -96,7 +97,7 @@ class NotebookView {
     this.selectionCallbacks = new Set();
     this._tooltips = new CompositeDisposable();
     this._tooltipTargets = new WeakSet();
-    this.deferredCells = new Map();
+    this.cellViewport = new CellViewport(this);
     this.availableKernelActions = this.readKernelActions();
 
     etch.initialize(this);
@@ -105,7 +106,10 @@ class NotebookView {
       if (this.destroyed) return;
       for (const cell of this.props.cells || []) {
         const view = this.getCellView(cell.id);
-        if (view) etch.update(view);
+        if (view) {
+          view.deferredHeight = null;
+          etch.update(view);
+        }
       }
     });
     this._frames = new PresentationFrames(this.element);
@@ -151,6 +155,7 @@ class NotebookView {
   }
 
   prepareWindowChange() {
+    this.cellViewport.detach();
     this.pageScroller?.interrupt();
     this.finishCellDrag();
     this._mouseButtonDown = false;
@@ -159,12 +164,12 @@ class NotebookView {
   didAttachToWindow() {
     this._frames.didAttachToWindow();
     const document = this.element.ownerDocument;
+    if (!this.cellViewport.observer || document !== this._inputDocument) this.cellViewport.attach();
     if (document === this._inputDocument) return;
     this._inputDocument.removeEventListener("mouseup", this._handleGlobalMouseUp);
     this._inputDocument = document;
     document.addEventListener("mouseup", this._handleGlobalMouseUp);
     this.setupCellDragAndDrop();
-    this.observeCellViewport();
   }
 
   // Buttons that only dispatch a command, so the toolbar can list them.
@@ -454,41 +459,15 @@ class NotebookView {
     return this.refs.cellsContainer || null;
   }
 
-  observeCellViewport() {
-    this.cellViewport?.disconnect();
-    const container = this.cellsContainer;
-    if (!container) return;
-    const window = container.ownerDocument.defaultView;
-    const observer = new window.IntersectionObserver(
-      (entries) => {
-        if (this.destroyed || this.cellViewport !== observer) return;
-        for (const entry of entries) {
-          if (entry.isIntersecting) this.deferredCells.get(entry.target)?.materialize();
-        }
-      },
-      { root: container, rootMargin: "400px 0px" },
-    );
-    this.cellViewport = observer;
-    for (const element of this.deferredCells.keys()) observer.observe(element);
-  }
-
-  deferCell(cellView) {
-    this.deferredCells.set(cellView.element, cellView);
-    this.cellViewport?.observe(cellView.element);
-  }
-
-  stopDeferringCell(cellView) {
-    if (this.deferredCells.delete(cellView.element)) this.cellViewport?.unobserve(cellView.element);
-  }
-
   // A scrollbar jump can put the pointer over a new cell before the viewport
   // observer runs. Make the hover actions available during that same event.
   handleCellHover = (event) => {
-    if (!this.deferredCells.size) return;
-    this.deferredCells.get(event.target.closest?.(".jupyter-cell"))?.materialize();
+    if (!this.cellViewport.cells.size || (event.isTrusted && this.pageScroller?.active)) return;
+    this.cellViewport.cells.get(event.target.closest?.(".jupyter-cell"))?.materialize();
   };
 
   handleScroll = () => {
+    this.cellViewport.scrolled = true;
     for (const callback of this.scrollCallbacks) {
       callback();
     }
@@ -541,7 +520,7 @@ class NotebookView {
         }
       });
       this.applyScrollPastEnd();
-      this.observeCellViewport();
+      this.cellViewport.attach();
       this.setupCellDragAndDrop();
     }
   }
@@ -862,7 +841,9 @@ class NotebookView {
     // The window blur listener also sees ordinary focus transfers. Removing
     // even absent classes on every cell would enqueue mutations for all of them.
     for (const cellId of this.draggingCellIds) {
-      this.getCellView(cellId)?.element?.classList.remove("dragging");
+      const view = this.getCellView(cellId);
+      view?.element?.classList.remove("dragging");
+      if (view) this.cellViewport.recheck(view);
     }
     if (this.draggingCellIds.size) this._mouseButtonDown = false;
     this.draggingCellId = null;
@@ -1047,11 +1028,12 @@ class NotebookView {
     }
   }
 
-  handleFocusOut() {
-    // Check if focus is leaving the notebook entirely
+  handleFocusOut(event) {
+    const cell = this.cellViewport.cells.get(event?.target?.closest?.(".jupyter-cell"));
     this.requestFrame(() => {
       // Guard against destroyed view
       if (this.destroyed || !this.element) return;
+      if (cell) this.cellViewport.recheck(cell);
 
       // Don't switch mode if programmatically focusing or mouse button held
       if (this._skipFocusModeChange) return;
@@ -1401,9 +1383,7 @@ class NotebookView {
     this._kernelSubscription.dispose();
     this._heightSubscription.dispose();
     this.kernelActionContext = null;
-    this.cellViewport?.disconnect();
-    this.cellViewport = null;
-    this.deferredCells.clear();
+    this.cellViewport.destroy();
     cancelFocusReset(this._focusResetTimer);
     if (this._tooltips) {
       this._tooltips.dispose();

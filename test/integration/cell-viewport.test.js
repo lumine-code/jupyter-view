@@ -1,0 +1,306 @@
+const { describe, it, afterEach } = require("node:test");
+const assert = require("node:assert/strict");
+const NotebookView = require("../../lib/notebook-view");
+const NotebookDocument = require("../../lib/notebook-document");
+const JupyterNotebookEditor = require("../../lib/jupyter-notebook-editor");
+
+describe("large notebook cell viewport", () => {
+  let view, item, stylesheet;
+
+  const frame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+  const until = (fn) => globalThis.conditionPromise(fn, "notebook cell window", 10000);
+  const cell = (i) => view.getCellView("cell-" + i);
+
+  function attach(element) {
+    stylesheet = lumine.themes.requireStylesheet(require.resolve("../../styles/main.css"));
+    const host = document.createElement("div");
+    host.className = "jupyter-view";
+    host.style.cssText = "width:640px;height:340px;position:fixed;top:10px;left:10px";
+    host.appendChild(element);
+    globalThis.attachToDOM(host);
+    view.cellsContainer.style.cssText =
+      "position:relative;overflow:auto;flex:none;height:260px;width:600px";
+  }
+
+  function fixture({ count = 180, lines = 2, withOutput = true } = {}) {
+    const cells = Array.from({ length: count }, (_, index) => ({
+      id: "cell-" + index,
+      type: "code",
+      source: ("print(" + index + ")\n").repeat(lines),
+      status: "idle",
+      outputs: withOutput
+        ? [{ output_type: "stream", name: "stdout", text: (index + "\n").repeat(lines) }]
+        : [],
+    }));
+    view = new NotebookView({ cells, activeCellIndex: 0, editor: null });
+    attach(view.element);
+  }
+
+  async function visit(index) {
+    const target = cell(index);
+    const port = view.cellsContainer;
+    port.scrollTop +=
+      target.element.getBoundingClientRect().top - port.getBoundingClientRect().top - 30;
+    await until(() => !target.contentDeferred && target.editorElement?.isConnected);
+    await frame();
+    await frame();
+  }
+
+  afterEach(async () => {
+    if (item) item.destroy();
+    else await view?.destroy();
+    stylesheet?.dispose();
+    view = item = stylesheet = null;
+  });
+
+  it("keeps the original line boxes when short inputs and streams become live", async () => {
+    fixture();
+    await visit(2);
+    const target = cell(105);
+    assert.ok(target.contentDeferred);
+    const height = () => target.element.getBoundingClientRect().height;
+    const before = height();
+    assert.ok(before > 0);
+    await visit(105);
+    assert.ok(Math.abs(height() - before) <= 1);
+    assert.equal(target.element.querySelector(".cell-source-preview"), null);
+    assert.equal(target.element.querySelector(".cell-output-preview"), null);
+    assert.ok(target.editorElement.isConnected);
+    assert.ok(target.outputView.element.isConnected);
+  });
+
+  it("releases offscreen fragments, controls and outputs and keeps the measured cell height", async () => {
+    fixture();
+    await visit(2);
+    const target = cell(2);
+    const first = target.editor;
+    const run = target.refs.runButton;
+    const output = target.outputView.element;
+    const height = target.element.getBoundingClientRect().height;
+    await visit(105);
+    await until(() => target.contentDeferred);
+    assert.ok(first.isDestroyed());
+    assert.equal(target.editor, null);
+    assert.equal(output.isConnected, false);
+    assert.equal(run.isConnected, false);
+    assert.ok(Math.abs(target.element.getBoundingClientRect().height - height) <= 1);
+    assert.ok(
+      target.element.querySelector(".cell-source-preview").textContent.includes("print(2)"),
+    );
+    assert.ok(target.element.querySelector(".cell-output-preview").textContent.includes("2"));
+    assert.equal(target.element.dataset.scrollbar, "none");
+    assert.ok(cell(0).editorElement.isConnected);
+    for (const i of [25, 75, 125, 155, 2]) await visit(i);
+    await until(
+      () => view.cellViewport.outgoing.size === 0 && view.cellViewport.incoming.size === 0,
+    );
+    assert.ok(view.cellsContainer.querySelectorAll("lumine-text-editor").length < 25);
+    assert.ok([...view.cellViews.values()].filter((c) => c.editor).length < 25);
+    assert.notEqual(target.editor, first);
+    assert.equal(target.editor.getText(), target.props.cell.source);
+    assert.ok(target.outputView.element.textContent.includes("2"));
+    assert.ok(target.refs.runButton.isConnected);
+  });
+
+  async function attachDocument() {
+    const doc = new NotebookDocument(null);
+    await doc.initializeFromData({
+      cells: Array.from({ length: 180 }, (_, i) => ({
+        id: "cell-" + i,
+        cell_type: "code",
+        metadata: {},
+        source: "original " + i,
+        outputs: [],
+        execution_count: null,
+      })),
+      metadata: {},
+      nbformat: 4,
+      nbformat_minor: 5,
+    });
+    item = new JupyterNotebookEditor(doc);
+    view = item.view;
+    attach(item.getElement());
+    await item._sourceEditorSetupPromise;
+    return doc;
+  }
+
+  it("retains a fragment requested by an extension without keeping its DOM mounted", async () => {
+    await attachDocument();
+    const target = cell(150);
+    assert.ok(target.contentDeferred);
+    const editor = item.getCellEditor(151);
+    assert.equal(editor.getText(), "original 150");
+    await until(() => target.contentDeferred);
+    assert.equal(editor.isDestroyed(), false);
+    assert.equal(editor.getElement().isConnected, false);
+    await visit(150);
+    assert.equal(target.editor, editor);
+    assert.equal(editor.getElement().isConnected, true);
+  });
+
+  it("refreshes bounded previews after an external edit without mounting the fragment", async () => {
+    fixture();
+    const target = cell(150);
+    const source = "x".repeat(2047) + "🔎" + "tail".repeat(9000);
+    const model = target.props.cell;
+    model.source = source;
+    model.outputs[0].text = ["\x1b[32mmessage\x1b[0m", " body".repeat(500)];
+    await view.updateCells([model.id], { sync: true });
+    const preview = target.element.querySelector(".cell-source-preview").textContent;
+    const stream = target.element.querySelector(".cell-output-preview").textContent;
+    assert.equal(preview.length, 2048);
+    assert.ok(preview.isWellFormed());
+    assert.ok(stream.startsWith("message body"));
+    assert.ok(stream.length <= 1024);
+    assert.ok(target.contentDeferred);
+    assert.equal(target.editor, null);
+    model.source = "fresh text";
+    model.outputs[0].text = "fresh output";
+    await view.updateCells([model.id], { sync: true });
+    await visit(150);
+    assert.equal(target.editor.getText(), "fresh text");
+    assert.equal(target.outputView.element.textContent, "fresh output");
+  });
+
+  it("keeps an edited cell's pending text, selection, cursor direction and undo history", async () => {
+    const doc = await attachDocument();
+    await visit(2);
+    const target = cell(2);
+    const editor = target.editor;
+    editor.setCursorBufferPosition([0, 0], { autoscroll: false });
+    editor.insertText("changed ");
+    editor.setSelectedBufferRange(
+      [
+        [0, 1],
+        [0, 6],
+      ],
+      { reversed: true, autoscroll: false },
+    );
+    const cursor = editor.getCursorBufferPosition().toArray();
+    const text = editor.getText();
+    await visit(100);
+    await until(() => target.contentDeferred);
+    assert.equal(target.editor, editor);
+    assert.equal(editor.getElement().isConnected, false);
+    await until(() => doc.cells[2].getSourceSnapshot().toString() === text);
+    await visit(2);
+    assert.equal(target.editor, editor);
+    assert.equal(editor.getText(), text);
+    assert.deepEqual(editor.getSelectedBufferRange().serialize(), [
+      [0, 1],
+      [0, 6],
+    ]);
+    assert.deepEqual(editor.getCursorBufferPosition().toArray(), cursor);
+    editor.undo();
+    assert.equal(editor.getText(), "original 2");
+    editor.redo();
+    assert.equal(editor.getText(), text);
+  });
+
+  it("avoids fragment construction for cells passed during a continuous wheel burst", async (t) => {
+    fixture({ withOutput: false });
+    await until(() => cell(2).editor && !view.cellViewport.incoming.size);
+    const build = t.mock.method(lumine.workspace, "buildTextEditor");
+    const port = view.cellsContainer;
+    for (let i = 0; i < 18; i++) {
+      port.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY: 180 }));
+      await frame();
+    }
+    assert.ok(port.scrollTop > 0);
+    assert.ok(build.mock.callCount() < 10);
+    await until(() => !view.pageScroller.active && !view.cellViewport.incoming.size);
+    const top = port.getBoundingClientRect().top;
+    const row = [...view.cellViews.values()].find((c) => {
+      const r = c.element.getBoundingClientRect();
+      return r.top >= top && r.top < top + port.clientHeight;
+    });
+    assert.ok(row?.editorElement?.isConnected);
+  });
+
+  it("keeps the input and output scroll positions when a cell leaves and returns", async () => {
+    lumine.config.set("jupyter-view.input.maxHeight", 100);
+    lumine.config.set("jupyter-view.output.maxHeight", 100);
+    fixture({ lines: 50 });
+    await visit(2);
+    const target = cell(2);
+    const ports = () => [target.editorContainer, target.element.querySelector(".jupyter-outputs")];
+    await until(() => ports().every((el) => el.scrollHeight > el.clientHeight));
+    for (const el of ports()) el.scrollTop = 41;
+    await until(
+      () => target.scrollOffsets?.input?.top === 41 && target.scrollOffsets?.output?.top === 41,
+    );
+    await visit(105);
+    await until(() => target.contentDeferred);
+    await visit(2);
+    await until(() => ports().every((el) => el.scrollTop === 41));
+  });
+
+  it("retains a cursor-only fragment and a live control, then releases the control on blur", async () => {
+    fixture();
+    await visit(2);
+    const target = cell(2);
+    const editor = target.editor;
+    editor.setSelectedBufferRange(
+      [
+        [0, 1],
+        [0, 3],
+      ],
+      { autoscroll: false },
+    );
+    const run = target.refs.runButton;
+    run.parentElement.style.display = "flex";
+    run.focus({ preventScroll: true });
+    await visit(60);
+    assert.ok(run.isConnected);
+    run.blur();
+    await until(() => target.contentDeferred);
+    assert.equal(run.isConnected, false);
+    await visit(2);
+    assert.equal(target.editor, editor);
+    assert.deepEqual(editor.getSelectedBufferRange().serialize(), [
+      [0, 1],
+      [0, 3],
+    ]);
+  });
+
+  it("drops queued work on teardown and cannot resurrect a removed cell", async (t) => {
+    fixture();
+    await visit(2);
+    const target = cell(120);
+    const viewport = view.cellViewport;
+    const mount = t.mock.method(target, "materialize");
+    viewport.incoming.add(target);
+    viewport.schedule();
+    const observer = viewport.observer;
+    const disconnect = t.mock.method(observer, "disconnect");
+    await view.destroy();
+    view = null;
+    await frame();
+    assert.equal(mount.mock.callCount(), 0);
+    assert.equal(disconnect.mock.callCount(), 1);
+    assert.equal(viewport.cells.size, 0);
+    assert.equal(viewport.frame.pending, false);
+    assert.equal(viewport.window, null);
+  });
+
+  it("does not evict focused controls or lose a requested cell when the list shrinks", async () => {
+    fixture();
+    await visit(2);
+    const target = cell(2);
+    const editor = target.editor;
+    const run = target.refs.runButton;
+    run.parentElement.style.display = "flex";
+    run.focus({ preventScroll: true });
+    assert.equal(document.activeElement, run);
+    await visit(105);
+    assert.equal(target.editor, editor);
+    assert.ok(run.isConnected);
+    run.blur();
+    const cells = view.props.cells.slice(0, 8);
+    await view.update({ cells });
+    await until(() => view.cellViewport.cells.size === 0);
+    assert.ok(cells.every((c) => view.getCellView(c.id).editor));
+    assert.equal(view.cellViewport.incoming.size, 0);
+    assert.equal(view.cellViewport.outgoing.size, 0);
+  });
+});

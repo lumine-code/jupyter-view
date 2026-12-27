@@ -372,6 +372,21 @@
     flex-direction: column;
   }
 
+  .cell-source-preview {
+    overflow: clip;
+    white-space: pre;
+    font-family: var(--editor-font-family, Menlo, Consolas, "DejaVu Sans Mono", monospace);
+    font-size: var(--editor-font-size);
+    line-height: var(--editor-line-height);
+    cursor: text;
+    /* Reserve the editor's line-number gutter until the fragment mounts. */
+    padding-inline-start: 3em;
+
+    &.cell-input {
+      padding-inline-start: calc(var(--jupyter-cell-padding) + 3em);
+    }
+  }
+
   /* Cell input area */
   .cell-input {
     padding: var(--jupyter-cell-padding);
@@ -473,6 +488,12 @@
   }
 
   /* Output rendering */
+  .cell-output-preview {
+    overflow: clip;
+    white-space: pre-wrap;
+  }
+
+  .cell-output-preview,
   .jupyter-outputs {
     font-family: var(--editor-font-family), var(--ui-font-family);
     font-size: var(--editor-font-size, var(--ui-font-size));

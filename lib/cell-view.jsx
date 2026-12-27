@@ -6,6 +6,7 @@
 const etch = require("@lumine-code/etch");
 const { CompositeDisposable } = require("lumine");
 const OutputView = require("./output-view");
+const Anser = require("anser");
 const notebookIcon = require("./notebook-icon");
 const { renderMarkdown } = require("./markdown");
 const {
@@ -117,7 +118,7 @@ class CellView {
 
     etch.initialize(this);
     if (this.contentDeferred) {
-      props.notebookView.deferCell(this);
+      props.notebookView.cellViewport.watch(this);
     } else {
       this.setupEditor();
       // The editor is built after the first render, so the host has to be told
@@ -183,6 +184,20 @@ class CellView {
   };
 
   handleClick = (event) => {
+    // A click can arrive during a wheel gesture, before the next observer delivery.
+    if (
+      this.contentDeferred &&
+      event.target.closest(".cell-source-preview") &&
+      !event.shiftKey &&
+      !event.ctrlKey &&
+      !event.metaKey
+    ) {
+      event.stopPropagation();
+      this.materialize();
+      this.props.onFocus?.();
+      this.props.onEnterEditMode?.();
+      return;
+    }
     // Clicks inside the editor mean editing, not selecting.
     if (event.target.closest("lumine-text-editor")) return;
     if (this.props.onCellSelect) this.props.onCellSelect(event);
@@ -247,7 +262,9 @@ class CellView {
       <div className="cell-input" style={style}>
         {this.showsEditor ? (
           this.contentDeferred ? (
-            <div style={{ height: `${this.estimatedEditorHeight()}px` }} />
+            <div className="cell-source-preview" style={this.previewSize()}>
+              {this.previewSource()}
+            </div>
           ) : (
             <EditorHost ref="editorHost" editorElement={this.editorElement} />
           )
@@ -270,14 +287,65 @@ class CellView {
     return this.markdown.html;
   }
 
-  estimatedEditorHeight() {
-    const source = cellSource.forCell(this.props.cell);
+  // A fast scan can cross an entire cell in one frame. Show a bounded
+  // excerpt until the actual editor is ready without flattening large sources.
+  previewSnapshot() {
+    return this._editorIsDirty && this.editor
+      ? this.editor.getBuffer().getTextSnapshot()
+      : cellSource.forCell(this.props.cell);
+  }
+
+  previewSource() {
+    const source = this.previewSnapshot();
+    return source.length <= 2048
+      ? source.toString()
+      : source.subtext(0, 2048).toString().toWellFormed();
+  }
+
+  previewOutput() {
+    const output = this.props.cell.outputs[0];
+    const text = output?.output_type === "stream" ? output.text : output?.data?.["text/plain"];
+    let preview = "";
+    for (const part of Array.isArray(text) ? text.slice(0, 64) : [text]) {
+      if (typeof part !== "string") continue;
+      preview += part.slice(0, 1024 - preview.length);
+      if (preview.length === 1024) break;
+    }
+    return Anser.ansiToText(preview.toWellFormed());
+  }
+
+  renderOutputPreview(count, maxHeight) {
+    // Let short streams use the same line boxes and wrapping as the real
+    // output. Rich or multiple outputs still need a bounded estimate.
+    const preview = this.previewOutput();
+    if (count === 1 && this.props.cell.outputs[0]?.output_type === "stream" && preview) {
+      return (
+        <div className="cell-output-container">
+          <div className="cell-output-preview" style={{ maxHeight: (maxHeight || 1000) + "px" }}>
+            <pre className="output-stream">{preview}</pre>
+          </div>
+        </div>
+      );
+    }
+    return (
+      <div
+        className="cell-output-container cell-output-preview"
+        style={{ height: Math.min(maxHeight || 1000, count * 64) + "px" }}
+      >
+        {preview}
+      </div>
+    );
+  }
+
+  previewSize() {
+    const source = this.previewSnapshot();
     const max = lumine.config.get("jupyter-view.input.maxHeight");
-    if (source.length >= 32 * 1024 * 1024 || source.lineCount >= 300000) return max || 400;
-    const fontSize = lumine.config.get("editor.fontSize");
-    const lineHeight = lumine.config.get("editor.lineHeight");
-    const height = source.lineCount * Math.max(1, Math.round(fontSize * lineHeight) || 21);
-    return max > 0 ? Math.min(height, max) : height;
+    if (source.length >= 32 * 1024 * 1024 || source.lineCount >= 300000)
+      return { height: (max || 400) + "px" };
+
+    // Match the inherited font metrics, including fractional line heights.
+    const natural = "max(1.5em, " + source.lineCount + "lh)";
+    return max > 0 ? { height: max + "px", maxHeight: natural } : { height: natural };
   }
 
   renderActions() {
@@ -344,14 +412,25 @@ class CellView {
       !deferredOutputCount;
 
     return (
-      <div className={this.getCellClasses()} attributes={attributes} onClick={this.handleClick}>
+      <div
+        className={this.getCellClasses()}
+        attributes={attributes}
+        onClick={this.handleClick}
+        style={
+          this.contentDeferred && this.deferredHeight
+            ? { height: this.deferredHeight + "px", boxSizing: "border-box", overflow: "clip" }
+            : {}
+        }
+      >
         {this.renderGutter()}
         {estimateOnly ? (
           <div
             key="estimate"
-            className="cell-content cell-input"
-            style={{ height: `${this.estimatedEditorHeight()}px`, boxSizing: "content-box" }}
-          />
+            className="cell-content cell-input cell-source-preview"
+            style={{ ...this.previewSize(), boxSizing: "content-box" }}
+          >
+            {this.previewSource()}
+          </div>
         ) : (
           <div className="cell-content">
             {this.renderInput()}
@@ -370,14 +449,9 @@ class CellView {
                 />
               </div>
             ) : null}
-            {deferredOutputCount ? (
-              <div
-                className="cell-output-container"
-                style={{
-                  height: `${Math.min(outputMaxHeight || 1000, deferredOutputCount * 64)}px`,
-                }}
-              />
-            ) : null}
+            {deferredOutputCount
+              ? this.renderOutputPreview(deferredOutputCount, outputMaxHeight)
+              : null}
           </div>
         )}
         {this.contentDeferred ? null : this.renderActions()}
@@ -389,6 +463,15 @@ class CellView {
   // registered once for the element it is on.
   readAfterUpdate() {
     if (this.contentDeferred) return;
+    if (this.restoreOffsets) {
+      const { input, output } = this.restoreOffsets;
+      this.restoreOffsets = null;
+      if (input) this.editorContainer?.scrollTo({ ...input, behavior: "instant" });
+      if (output)
+        this.element
+          .querySelector(".jupyter-outputs")
+          ?.scrollTo({ ...output, behavior: "instant" });
+    }
     this._tooltips ??= new CompositeDisposable();
     this._tooltipTargets ??= new WeakSet();
     this.addTooltip(this.refs.runButton, {
@@ -421,13 +504,46 @@ class CellView {
 
   allowContent() {
     if (!this.contentDeferred) return false;
+    this.restoreOffsets = this.scrollOffsets;
     this.contentDeferred = false;
-    this.props.notebookView.stopDeferringCell(this);
+    this.deferredHeight = null;
     return true;
   }
 
-  materialize() {
+  defer(height) {
+    const { cell, active, deferContent, notebookView } = this.props;
+    if (
+      active ||
+      !deferContent ||
+      this.contentDeferred ||
+      notebookView.isCellDragging(cell.id) ||
+      this.element.contains(this.element.ownerDocument.activeElement) ||
+      this.element.querySelector("[data-context-menu-hover], iframe")
+    )
+      return;
+
+    // Retain buffers with local history, cursor state or an explicit consumer.
+    // Read-only visits can release the whole fragment, including its services.
+    if (this.editor && !this.retainEditor && !this._editorIsDirty) {
+      const cursor = this.editor.getCursorBufferPosition();
+      if (
+        cursor.isEqual(this.initialCursor) &&
+        !this.editor.hasMultipleCursors() &&
+        this.editor.getLastSelection().isEmpty()
+      )
+        this.destroyEditor();
+    }
+    this._tooltips?.dispose();
+    this._tooltips = null;
+    this._tooltipTargets = null;
+    this.contentDeferred = true;
+    this.deferredHeight = height;
+    etch.updateSync(this);
+  }
+
+  materialize({ fromViewport = false } = {}) {
     if (!this.allowContent()) return;
+    if (!fromViewport) this.props.notebookView.cellViewport.recheck(this);
     this.setupEditor();
     etch.updateSync(this);
   }
@@ -465,6 +581,7 @@ class CellView {
     this.refreshCellMagic();
 
     // Get the editor element
+    this.initialCursor = this.editor.getCursorBufferPosition();
     this.editorElement = lumine.views.getView(this.editor);
     this.editorElement.classList.add("jupyter-cell-editor");
     this.updateEditorSizing();
@@ -510,6 +627,7 @@ class CellView {
         this._localChangeSourceRevision = this.props.cellSourceRevision || 0;
       }
       if (!this._updatingFromExternal) {
+        this.retainEditor = true;
         this.setPendingSourceChange(
           !cellSource.equal(
             this.editor.getBuffer().getTextSnapshot(),
@@ -873,7 +991,12 @@ class CellView {
   update(props, { sync = false } = {}) {
     const oldProps = this.props;
     this.props = { ...this.props, ...props };
+    if (this.props.deferContent !== oldProps.deferContent) {
+      if (this.props.deferContent) this.props.notebookView.cellViewport.watch(this);
+      else this.props.notebookView.cellViewport.forget(this);
+    }
     const materializing = (!this.props.deferContent || this.props.active) && this.allowContent();
+    if (this.contentDeferred) this.deferredHeight = null;
 
     // The editor is rebuilt only when the cell stops (or starts) being one:
     // its type changed, or markdown switched between rendered and editable.
@@ -882,7 +1005,8 @@ class CellView {
     const wasRendered = this.isMarkdownRendered(oldProps.cell, oldProps.active, oldProps.mode);
     const willBeRendered = this.isMarkdownRendered(props.cell, props.active, props.mode);
 
-    if (materializing || typeChanged || wasRendered !== willBeRendered) {
+    if (typeChanged || wasRendered !== willBeRendered) {
+      this.scrollOffsets = this.restoreOffsets = null;
       this.destroyEditor();
       this._lastKnownSource = cellSource.forCell(props.cell);
       this._lastKnownType = props.cell ? props.cell.type : "code";
@@ -892,6 +1016,8 @@ class CellView {
       this.setupEditor();
       return sync ? etch.updateSync(this) : etch.update(this);
     }
+
+    if (materializing) this.setupEditor();
 
     // The source changed somewhere else — another editor on the same cell, or
     // the model itself. Compare against what this view last knew rather than
@@ -966,6 +1092,8 @@ class CellView {
   }
 
   destroyEditor() {
+    this.retainEditor = false;
+    this.initialCursor = null;
     const hadEditor = !!this.editor;
     this._magicDecoration?.destroy();
     this._magicDecoration = null;
@@ -1019,7 +1147,7 @@ class CellView {
   }
 
   destroy() {
-    if (this.contentDeferred) this.props.notebookView.stopDeferringCell(this);
+    this.props.notebookView?.cellViewport?.forget(this);
     this._tooltips?.dispose();
     this._heightSubscription?.dispose();
 
