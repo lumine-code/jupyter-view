@@ -73,7 +73,7 @@ Commands available in `.jupyter-notebook-container`:
 - `jupyter-view:scroll-up` and `jupyter-view:scroll-down`: use Alt+Page Up or Alt+Page Down to scroll the notebook without changing the active cell,
 - `jupyter-view:scroll-up-precisely` and `jupyter-view:scroll-down-precisely`: add Shift for a quarter of the normal step and speed.
 
-Both command mode and cell editing use the shared **Scroll Step Distance**, **Scroll Step Duration** and **Smooth Scrolling** settings.
+Notebook scrolling in both command mode and cell editing uses **Scroll Step Distance**, **Scroll Step Duration** and **Smooth Scrolling** under **Core**. Cell text editors inherit these settings unless overridden in **Editor** or for a language.
 
 Commands available in `.jupyter-output-container`:
 

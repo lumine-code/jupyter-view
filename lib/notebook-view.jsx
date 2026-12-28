@@ -516,7 +516,6 @@ class NotebookView {
         viewport: container,
         wheel: true,
         getHeight: () => this.scrollViewportHeight(),
-        getScope: () => this._scrollPastEndConfigOptions,
       });
       this._scrollGeometrySubscription = lumine.scrollbars.observe(container, (geometry) => {
         this._scrollEndInset = geometry.scrollEndInset || 0;

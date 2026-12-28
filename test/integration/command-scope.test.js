@@ -139,8 +139,8 @@ describe("jupyter-view notebook resolution", () => {
     const initial = dispatched.activeCellIndex;
     const selection = view.getSelectedCells();
     const otherTop = active.view.cellsContainer.scrollTop;
-    lumine.config.set("editor.smoothScrolling", false);
-    lumine.config.set("editor.commandScrollDistance", 0.25);
+    lumine.config.set("core.smoothScrolling", false);
+    lumine.config.set("core.commandScrollDistance", 0.25);
     dispatched._containerElement.style.cssText =
       "position:fixed;top:0;left:0;width:500px;height:340px";
     container.style.cssText = "height:240px;flex:none;overflow:auto";

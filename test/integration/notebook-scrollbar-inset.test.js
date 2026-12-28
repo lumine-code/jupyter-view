@@ -73,7 +73,7 @@ describe("notebook horizontal overlay clearance", () => {
 
   for (const smooth of [false, true]) {
     it(`stops a cell reveal before its first frame at the top with smooth scrolling ${smooth}`, async () => {
-      lumine.config.set("editor.smoothScrolling", smooth);
+      lumine.config.set("core.smoothScrolling", smooth);
       await mount();
       assert.equal(container.scrollTop, 0);
       view.scrollToCell(7);
@@ -84,7 +84,7 @@ describe("notebook horizontal overlay clearance", () => {
     });
 
     it(`takes over a native cell reveal with smooth scrolling ${smooth}`, async () => {
-      lumine.config.set("editor.smoothScrolling", smooth);
+      lumine.config.set("core.smoothScrolling", smooth);
       await mount();
       view.scrollToCell(7);
       await globalThis.waitForFrames(() => container.scrollTop >= 80, {
