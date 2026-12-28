@@ -147,20 +147,69 @@ describe("notebook service bootstrap", () => {
     subscription.dispose();
   });
 
-  it("subscribes to notebook discovery while keeping the per-document LSP graph cold", (t) => {
-    const main = pack.mainModule;
-    const edge = main.consumeIde({ openNotebookDocument: t.mock.fn() });
-    assert.ok(main.lspBridgeManager);
-    assert.equal(isLoaded("notebook-lsp-bridge.js"), false);
-    main.lspBridgeManager.attach({
+  function registerDocument() {
+    const document = {
+      id: "first-notebook",
       filePath: null,
       cells: [],
-      onDidChange: (callback) => events.on("change", callback),
-      onDidDestroy: (callback) => events.on("destroy", callback),
-    });
+      destroy: () => events.emit("onDidDestroy"),
+    };
+    for (const method of [
+      "onDidChange",
+      "onDidLoad",
+      "onDidReload",
+      "onDidSave",
+      "onDidChangePath",
+      "onDidChangeFileState",
+      "onDidDestroy",
+    ]) {
+      document[method] = (callback) => events.on(method, callback);
+    }
+    return pack.mainModule.getDocumentRegistry()._registerDocument(document);
+  }
+
+  it("starts the LSP manager on the first document and replays it on reconnect", (t) => {
+    const main = pack.mainModule;
+    const load = t.mock.method(require("node:module"), "_load");
+    const requests = () =>
+      load.mock.calls.filter(({ arguments: args }) => args[0] === "./integrations/lsp-bridge")
+        .length;
+    const edge = main.consumeIde({ openNotebookDocument: t.mock.fn() });
+    assert.equal(requests(), 0);
+    assert.equal(isLoaded("notebook-lsp-bridge.js"), false);
+    const document = registerDocument();
+    assert.equal(requests(), 1);
     assert.equal(isLoaded("notebook-lsp-bridge.js"), true);
+    assert.ok(main.lspBridgeManager.bridges.has(document));
     assert.equal(main.lspBridgeManager.bridges.size, 1);
     edge.dispose();
     assert.equal(main.lspBridgeManager, null);
+    const next = main.consumeIde({ openNotebookDocument: t.mock.fn() });
+    assert.ok(main.lspBridgeManager.bridges.has(document));
+    document.destroy();
+    assert.equal(main.lspBridgeManager.bridges.size, 0);
+    next.dispose();
+  });
+
+  it("cancels pending discovery on service removal or when notebook LSP is disabled", () => {
+    const main = pack.mainModule;
+    const first = main.consumeIde({});
+    assert.ok(main.firstLspDocument);
+    first.dispose();
+    assert.equal(main.firstLspDocument, null);
+    const next = main.consumeIde({});
+    let document;
+    try {
+      lumine.config.set("jupyter-view.lsp.enabled", false);
+      assert.equal(main.firstLspDocument, null);
+      document = registerDocument();
+      assert.equal(main.lspBridgeManager, null);
+      lumine.config.set("jupyter-view.lsp.enabled", true);
+      assert.ok(main.lspBridgeManager.bridges.has(document));
+    } finally {
+      next.dispose();
+      document?.destroy();
+      lumine.config.unset("jupyter-view.lsp.enabled");
+    }
   });
 });
