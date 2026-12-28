@@ -3,6 +3,22 @@ const assert = require("node:assert/strict");
 const path = require("path");
 
 describe("notebook surface theme ownership", () => {
+  it("spaces rich outputs while keeping streams flush", (t) => {
+    const stylesheet = lumine.themes.requireStylesheet(
+      path.join(__dirname, "../..", "styles", "main.css"),
+    );
+    t.after(() => stylesheet.dispose());
+    const host = document.createElement("div");
+    host.className = "jupyter-view";
+    host.innerHTML =
+      '<div class="jupyter-outputs"><div class="jupyter-output output-display_data"></div><div class="jupyter-output output-display_data"></div><div class="jupyter-output output-stream"></div></div>';
+    globalThis.attachToDOM(host);
+    assert.deepEqual(
+      [...host.firstElementChild.children].map((output) => getComputedStyle(output).marginTop),
+      ["0px", "4px", "0px"],
+    );
+  });
+
   it("keeps execution details in the UI text palette", () => {
     const stylesheet = lumine.themes.requireStylesheet(
       path.join(__dirname, "../..", "styles", "main.css"),

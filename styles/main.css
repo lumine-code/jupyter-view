@@ -509,8 +509,8 @@
     font-size: var(--editor-font-size, var(--ui-font-size));
     line-height: 1.4;
 
-    /* Add margin between multiple outputs */
-    > div + div {
+    /* Keep consecutive streams flush and space the other output entries. */
+    > .jupyter-output:where(:not(:first-child)) {
       margin-top: 4px;
     }
 
