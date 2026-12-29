@@ -53,6 +53,50 @@ describe("large notebook cell viewport", () => {
     view = item = stylesheet = null;
   });
 
+  it("keeps wheel input in a capped cell and passes movement through a cell that fits", async () => {
+    lumine.config.set("core.smoothScrolling", false);
+    lumine.config.set("jupyter-view.input.maxHeight", 100);
+    lumine.config.set("jupyter-view.output.maxHeight", 100);
+    fixture({ count: 100, lines: 32 });
+    await visit(40);
+    const notebook = view.cellsContainer;
+    const target = cell(40);
+    const input = target.editorContainer;
+    const outputs = target.element.querySelector(".jupyter-outputs");
+    const wheel = async (port, deltaY) => {
+      port.dispatchEvent(new WheelEvent("wheel", { bubbles: true, cancelable: true, deltaY }));
+      await frame();
+      await frame();
+    };
+    for (const port of [input, outputs]) {
+      await until(
+        () => port.scrollHeight > port.clientHeight && port.classList.contains("lumine-scrollport"),
+      );
+      assert.equal(getComputedStyle(port).overscrollBehaviorY, "contain");
+      const top = notebook.scrollTop;
+      port.scrollTop = port.scrollHeight;
+      await wheel(port, 40);
+      assert.equal(notebook.scrollTop, top);
+      const end = port.scrollTop;
+      await wheel(port, -40);
+      assert.ok(port.scrollTop < end);
+      port.scrollTop = 0;
+      await wheel(port, -40);
+      assert.equal(notebook.scrollTop, top);
+    }
+
+    // Content can shrink while a mounted output keeps its existing node.
+    outputs.style.maxHeight = "none";
+    await until(
+      () =>
+        outputs.scrollHeight === outputs.clientHeight &&
+        getComputedStyle(outputs).overscrollBehaviorY === "auto",
+    );
+    const top = notebook.scrollTop;
+    await wheel(outputs, 40);
+    assert.ok(notebook.scrollTop > top);
+  });
+
   it("keeps the original line boxes when short inputs and streams become live", async () => {
     fixture();
     await visit(2);

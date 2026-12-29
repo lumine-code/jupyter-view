@@ -397,6 +397,16 @@
     }
   }
 
+  /* Keep a wheel reversal inside a tall cell. Fitting content and axes
+     without a scroll range still pass through to the notebook. */
+  :is(.cell-editor-container, .jupyter-outputs)[data-lumine-scrollable~="y"] {
+    overscroll-behavior-y: contain;
+  }
+
+  :is(.cell-editor-container, .jupyter-outputs)[data-lumine-scrollable~="x"] {
+    overscroll-behavior-x: contain;
+  }
+
   /* Cell input area */
   .cell-input {
     padding: var(--jupyter-cell-padding);
