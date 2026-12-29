@@ -441,7 +441,7 @@
         box-shadow: none !important;
       }
 
-      .gutter .line-number.active-line-number {
+      .gutter .active-line-number.line-number {
         background-color: transparent !important;
         color: var(--syntax-gutter-text-color) !important;
       }
