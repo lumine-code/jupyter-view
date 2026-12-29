@@ -148,7 +148,7 @@ class NotebookView {
     // Track mouse button state to avoid mode switch during text selection
     // Also activate pane immediately on mousedown for responsive feel
     this.element.addEventListener("mousedown", (event) => {
-      if (event.button === 1) return;
+      if (event.button !== 0 && event.button !== 2) return;
       this._mouseButtonDown = true;
       this.activatePane();
     });
@@ -156,9 +156,11 @@ class NotebookView {
     this._inputDocument.addEventListener(
       "mouseup",
       (this._handleGlobalMouseUp = (event) => {
-        if (event.button === 1) return;
-        this._mouseButtonDown = false;
+        // A release can be consumed by a control outside the notebook.
+        // Releasing a second button must not end an ongoing selection.
+        if (!(event.buttons & 3)) this._mouseButtonDown = false;
       }),
+      true,
     );
 
     // The container only exists once the first render has run.
@@ -186,9 +188,9 @@ class NotebookView {
     const document = this.element.ownerDocument;
     if (!this.cellViewport.observer || document !== this._inputDocument) this.cellViewport.attach();
     if (document === this._inputDocument) return;
-    this._inputDocument.removeEventListener("mouseup", this._handleGlobalMouseUp);
+    this._inputDocument.removeEventListener("mouseup", this._handleGlobalMouseUp, true);
     this._inputDocument = document;
-    document.addEventListener("mouseup", this._handleGlobalMouseUp);
+    document.addEventListener("mouseup", this._handleGlobalMouseUp, true);
     this.setupCellDragAndDrop();
   }
 
@@ -587,7 +589,7 @@ class NotebookView {
       this._dragContainer.removeEventListener("drop", this._dropHandler, true);
     }
     this._dragWindow?.removeEventListener("dragend", this._dragEndHandler, true);
-    this._dragWindow?.removeEventListener("blur", this._dragWindowBlurHandler, true);
+    this._dragWindow?.removeEventListener("blur", this._dragWindowBlurHandler);
     this._dragContainer = container;
     this._dragWindow = container.ownerDocument.defaultView;
 
@@ -649,7 +651,12 @@ class NotebookView {
         this.finishCellDrag();
       }
     };
-    this._dragWindowBlurHandler = () => this.finishCellDrag();
+    this._dragWindowBlurHandler = (event) => {
+      if (event.target !== this._dragWindow) return;
+      // A release in another application may never reach the document.
+      this._mouseButtonDown = false;
+      this.finishCellDrag();
+    };
 
     // The container owns this embedded interaction in capture phase. That
     // keeps the accepted cursor continuous over cell editors and gaps, and
@@ -659,7 +666,7 @@ class NotebookView {
     container.addEventListener("dragleave", this._dragLeaveHandler, true);
     container.addEventListener("drop", this._dropHandler, true);
     this._dragWindow.addEventListener("dragend", this._dragEndHandler, true);
-    this._dragWindow.addEventListener("blur", this._dragWindowBlurHandler, true);
+    this._dragWindow.addEventListener("blur", this._dragWindowBlurHandler);
   }
 
   claimCellDragEvent(event) {
@@ -866,8 +873,7 @@ class NotebookView {
   finishCellDrag() {
     this.cancelCellDragLeave();
     this.stopAutoScroll();
-    // The window blur listener also sees ordinary focus transfers. Removing
-    // even absent classes on every cell would enqueue mutations for all of them.
+    // Removing even absent classes would enqueue mutations for every cell.
     for (const cellId of this.draggingCellIds) {
       const view = this.getCellView(cellId);
       view?.element?.classList.remove("dragging");
@@ -1484,7 +1490,7 @@ class NotebookView {
 
     // Remove global mouse up listener
     if (this._handleGlobalMouseUp) {
-      this._inputDocument.removeEventListener("mouseup", this._handleGlobalMouseUp);
+      this._inputDocument.removeEventListener("mouseup", this._handleGlobalMouseUp, true);
       this._handleGlobalMouseUp = null;
     }
 
@@ -1496,7 +1502,7 @@ class NotebookView {
       this._dragContainer.removeEventListener("drop", this._dropHandler, true);
     }
     this._dragWindow?.removeEventListener("dragend", this._dragEndHandler, true);
-    this._dragWindow?.removeEventListener("blur", this._dragWindowBlurHandler, true);
+    this._dragWindow?.removeEventListener("blur", this._dragWindowBlurHandler);
     this._dragContainer = null;
     this._dragWindow = null;
     this._dragEnterHandler = null;

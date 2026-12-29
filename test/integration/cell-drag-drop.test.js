@@ -145,6 +145,41 @@ describe("notebook cell drag and drop", () => {
     assert.equal(observer.takeRecords().length, 0);
   });
 
+  it("keeps the active drag through a control blur within the same window", async () => {
+    const notebook = await buildNotebook(["a", "b"]);
+    const { view } = notebook.editor;
+    startDrag(notebook, "a");
+    const input = document.createElement("input");
+    globalThis.attachToDOM(input);
+    input.dispatchEvent(new FocusEvent("blur", { relatedTarget: view.element }));
+    assert.deepEqual([...view.draggingCellIds], ["a"]);
+    assert.ok(cellElement(notebook.editor, "a").classList.contains("dragging"));
+    window.dispatchEvent(new FocusEvent("blur"));
+    assert.equal(view.draggingCellIds.size, 0);
+  });
+
+  it("retires an ordinary selection press if the window loses the mouse release", async () => {
+    const { editor } = await buildNotebook(["a"]);
+    const { view } = editor;
+    view.element.dispatchEvent(new MouseEvent("mousedown", { button: 0, buttons: 1 }));
+    assert.equal(view._mouseButtonDown, true);
+    window.dispatchEvent(new FocusEvent("blur"));
+    assert.equal(view._mouseButtonDown, false);
+  });
+
+  it("keeps a held selection through a secondary release and captures the final mouseup", async () => {
+    const { editor } = await buildNotebook(["a"]);
+    const { view } = editor;
+    view.element.dispatchEvent(new MouseEvent("mousedown", { button: 0, buttons: 1 }));
+    view.element.dispatchEvent(new MouseEvent("mouseup", { button: 2, buttons: 1, bubbles: true }));
+    assert.equal(view._mouseButtonDown, true);
+    const outside = document.createElement("button");
+    globalThis.attachToDOM(outside);
+    outside.addEventListener("mouseup", (event) => event.stopPropagation(), { once: true });
+    outside.dispatchEvent(new MouseEvent("mouseup", { button: 0, buttons: 0, bubbles: true }));
+    assert.equal(view._mouseButtonDown, false);
+  });
+
   it("cleans up only the dragged cells and indicator when the window loses focus", async (t) => {
     const notebook = await buildNotebook(["a", "b", "c", "d"]);
     const { view } = notebook.editor;
