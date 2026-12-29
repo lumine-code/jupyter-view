@@ -257,7 +257,7 @@ class NotebookView {
       if (this.destroyed || edge !== notebookKernel.getEdge()) return;
       lumine.notifications.addError(`Could not ${signal} the notebook kernel`, {
         detail: error.message || String(error),
-        dismissable: true,
+        persistent: true,
       });
     }
   };
