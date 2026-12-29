@@ -185,6 +185,7 @@ class CellView {
   };
 
   handleClick = (event) => {
+    if (event.button === 1) return;
     // A click can arrive during a wheel gesture, before the next observer delivery.
     if (
       this.contentDeferred &&
@@ -699,7 +700,8 @@ class CellView {
     });
 
     // Handle click on editor to enter edit mode and focus
-    this.editorElement.addEventListener("mousedown", () => {
+    this.editorElement.addEventListener("mousedown", (event) => {
+      if (event.button === 1) return;
       if (this.props.onFocus) this.props.onFocus();
       if (this.props.onEnterEditMode) this.props.onEnterEditMode();
     });

@@ -131,14 +131,16 @@ class NotebookView {
 
     // Track mouse button state to avoid mode switch during text selection
     // Also activate pane immediately on mousedown for responsive feel
-    this.element.addEventListener("mousedown", () => {
+    this.element.addEventListener("mousedown", (event) => {
+      if (event.button === 1) return;
       this._mouseButtonDown = true;
       this.activatePane();
     });
     this._inputDocument = this.element.ownerDocument;
     this._inputDocument.addEventListener(
       "mouseup",
-      (this._handleGlobalMouseUp = () => {
+      (this._handleGlobalMouseUp = (event) => {
+        if (event.button === 1) return;
         this._mouseButtonDown = false;
       }),
     );
@@ -1060,6 +1062,7 @@ class NotebookView {
   }
 
   handleClick(event) {
+    if (event.button === 1) return;
     // Activate pane on any click
     this.activatePane();
 

@@ -31,6 +31,26 @@ describe("notebook view", () => {
 
   const cellElements = () => [...view.element.querySelectorAll(".jupyter-cell")];
 
+  it("leaves cell focus and notebook mode alone on middle press", (t) => {
+    view = mount([cell("a"), cell("b")]);
+    const second = view.cellViews.get("b");
+    const focus = t.mock.method(second.props, "onFocus", () => {});
+    const enter = t.mock.method(second.props, "onEnterEditMode", () => {});
+    const activate = t.mock.method(view, "activatePane", () => {});
+    const dispatch = (type, button) =>
+      second.editorElement.dispatchEvent(new MouseEvent(type, { bubbles: true, button }));
+    for (const type of ["mousedown", "mouseup", "click"]) dispatch(type, 1);
+    assert.equal(view._mouseButtonDown, false);
+    assert.equal(activate.mock.callCount(), 0);
+    assert.equal(focus.mock.callCount(), 0);
+    assert.equal(enter.mock.callCount(), 0);
+    dispatch("mousedown", 0);
+    assert.equal(view._mouseButtonDown, true);
+    assert.equal(activate.mock.callCount(), 1);
+    assert.equal(focus.mock.callCount(), 1);
+    assert.equal(enter.mock.callCount(), 1);
+  });
+
   it("checks focus in its detached document after a deferred focus-out", async (t) => {
     globalThis.attachToDOM(lumine.workspace.getElement());
     view = mount([cell("focus")]);
