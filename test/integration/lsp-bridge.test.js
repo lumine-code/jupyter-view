@@ -334,6 +334,138 @@ describe("the language-server bridge", () => {
     assert.equal(bridge.updates[0][1].textSource.toString(), "changed");
   });
 
+  it("keeps the newest pending projection and sends it before the save barrier", async (t) => {
+    const cell = { id: "c", type: "code", source: "initial" };
+    const document = fakeDocument({ filePath: "cells.ipynb", cells: [cell] });
+    const host = fakeHost(t, [document]);
+    const ide = fakeIde();
+    manager = new LspBridgeManager(ide, host);
+    const bridge = ide.opened[0];
+    const calls = [];
+    const pending = Promise.withResolvers();
+    const saving = Promise.withResolvers();
+    bridge.updateCells = ([{ text }]) => {
+      calls.push(text);
+      if (text === "first") return pending.promise;
+      if (text === "slow") return saving.promise;
+      return Promise.resolve();
+    };
+    bridge.didSave = () => calls.push("did-save");
+    const change = (text) => {
+      cell.source = text;
+      document.emitter.emit("did-change", {
+        affectsSource: true,
+        reason: "cell-source",
+        cellIds: ["c"],
+      });
+    };
+    for (const value of ["first", "second", "third", "fourth"]) {
+      change(value);
+      await flushFrame();
+    }
+    assert.deepEqual(calls, ["first"]);
+    pending.resolve();
+    await globalThis.waitForFrames(() => calls.length >= 2);
+    assert.deepEqual(calls, ["first", "fourth"]);
+    change("slow");
+    await flushFrame();
+    change("saved");
+    document.emitter.emit("did-save");
+    assert.deepEqual(calls, ["first", "fourth", "slow", "saved", "did-save"]);
+    saving.resolve();
+    await flushFrame();
+    assert.equal(calls.length, 5);
+  });
+
+  it("releases closed cells and splits without waiting for another edit", async (t) => {
+    const cell = { id: "c", type: "code", source: "value" };
+    const document = fakeDocument({ filePath: "cells.ipynb", cells: [cell] });
+    const host = fakeHost(t, [document]);
+    const ide = fakeIde();
+    const fragment = () => {
+      const events = new Emitter();
+      t.after(() => events.dispose());
+      return {
+        events,
+        onDidChangeGrammar: (fn) => events.on("grammar", fn),
+        onDidDestroy: (fn) => events.on("destroy", fn),
+        getGrammar: () => ({ scopeName: "source.python" }),
+      };
+    };
+    const makeSplit = () => {
+      const events = new Emitter();
+      t.after(() => events.dispose());
+      return {
+        events,
+        cell: fragment(),
+        getCellEditorById() {
+          return this.cell;
+        },
+        onDidChangeCellEditors: (fn) => events.on("editors", fn),
+        onDidDestroy: (fn) => events.on("destroy", fn),
+      };
+    };
+    const left = makeSplit();
+    const right = makeSplit();
+    const splits = [left, right];
+    host.getNotebookEditors = () => splits;
+    manager = new LspBridgeManager(ide, host);
+    const bridge = ide.opened[0];
+    assert.deepEqual(bridge.descriptor.cells[0].editors, [left.cell, right.cell]);
+    const width = () => manager.bridges.get(document).subscriptions.disposables.size;
+    const size = width();
+    for (let i = 0; i < 5; i++) {
+      const previous = left.cell;
+      left.cell = fragment();
+      previous.events.emit("destroy");
+      left.events.emit("editors");
+      await flushFrame();
+      assert.equal(previous.events.listenerCountForEventName("grammar"), 0);
+      assert.equal(width(), size);
+      assert.deepEqual(bridge.updates.at(-1)[0].editors, [left.cell, right.cell]);
+    }
+    splits.pop();
+    right.events.emit("destroy");
+    right.cell.events.emit("destroy");
+    await flushFrame();
+    assert.equal(right.events.listenerCountForEventName("editors"), 0);
+    assert.deepEqual(bridge.updates.at(-1)[0].editors, [left.cell]);
+    const count = bridge.updates.length;
+    right.cell.events.emit("grammar");
+    right.events.emit("editors");
+    await flushFrame();
+    assert.equal(bridge.updates.length, count);
+  });
+
+  it("retires a failed projection on rename and retries after a live rejection", async (t) => {
+    const document = fakeDocument({ filePath: "old.ipynb" });
+    const ide = fakeIde();
+    const warning = t.mock.method(lumine.notifications, "addWarning", () => {});
+    manager = new LspBridgeManager(ide, fakeHost(t, [document]));
+    const slow = Promise.withResolvers();
+    ide.opened[0].updateCells = () => slow.promise;
+    document.emitter.emit("did-change", { affectsSource: true });
+    await flushFrame();
+    document.filePath = "new.ipynb";
+    document.emitter.emit("did-change-path");
+    slow.reject(new Error("Retired"));
+    await globalThis.flushMicrotasks();
+    assert.equal(warning.mock.callCount(), 0);
+    const current = ide.opened[1];
+    const update = t.mock.method(current, "updateCells", async () => {
+      throw new Error("Offline");
+    });
+    document.emitter.emit("did-change", { affectsSource: true });
+    await flushFrame();
+    await globalThis.flushMicrotasks();
+    assert.equal(warning.mock.callCount(), 1);
+    assert.equal(warning.mock.calls[0].arguments[1].detail, "Offline");
+    update.mock.restore();
+    document.emitter.emit("did-change", { affectsSource: true });
+    await flushFrame();
+    assert.equal(current.updates.length, 1);
+  });
+
   it("nudges the CLI linters only when the attach settles on a changed adapter set", async (t) => {
     const document = fakeDocument({ filePath: "C:\\proj\\nb.ipynb", cells: [] });
     const host = fakeHost(t, [document]);
