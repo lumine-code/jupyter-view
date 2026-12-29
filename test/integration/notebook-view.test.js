@@ -31,6 +31,12 @@ describe("notebook view", () => {
 
   const cellElements = () => [...view.element.querySelectorAll(".jupyter-cell")];
 
+  it("keeps the empty scroll reserve out of the notebook's accessibility tree", () => {
+    view = mount([cell("a"), cell("b")]);
+    assert.equal(view.refs.scrollTail.getAttribute("aria-hidden"), "true");
+    assert.ok(!view.refs.scrollTail.contains(view.getCellView("a").element));
+  });
+
   it("preserves live and hidden selection through independent cell renders", () => {
     view = mount([cell("a"), cell("b")]);
     const target = view.getCellView("b");

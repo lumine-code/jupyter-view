@@ -443,7 +443,7 @@ class NotebookView {
               The bottom padding already lies outside the percentage box. */}
           <div
             ref="scrollTail"
-            aria-hidden="true"
+            attributes={{ "aria-hidden": "true" }}
             style={{
               pointerEvents: "none",
               height:
