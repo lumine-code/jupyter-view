@@ -54,6 +54,108 @@ describe("notebook rendered HTML export", () => {
     assert.equal(markdown.querySelector("p")?.textContent, "A strong paragraph.");
   });
 
+  it("embeds offline inline and display math in Markdown cells and leaves code literal", async (t) => {
+    editor.document.changeCellType(0, "markdown");
+    editor.document.updateCellSource(
+      0,
+      "Area $\\pi r^2$ and `$code$`\n\n$$\n\\frac{a}{b}\n$$",
+      editor,
+    );
+    const exported = await exportHtml(t);
+    const cell = exported.querySelector(".cell-markdown");
+    assert.ok(cell.querySelector(".lumine-math-inline svg path"));
+    assert.ok(cell.querySelector(".lumine-math-display svg path"));
+    assert.equal(cell.querySelector("code").textContent, "$code$");
+    assert.equal(exported.querySelector("script, [data-mjx-error], link[rel=stylesheet]"), null);
+  });
+
+  it("selects HTML, Markdown and LaTeX in order from saved MIME bundles", async (t) => {
+    const cell = editor.document.getCell(0);
+    for (const data of [
+      { "text/html": "<strong>HTML</strong>", "text/markdown": "ignored markdown" },
+      {
+        "text/markdown": ["**Markdown** $x", "^2$ <script>bad()</script>"],
+        "text/latex": "$ignored$",
+      },
+      { "text/latex": ["<label> $\\mathbb{", "R}$"], "text/plain": "ignored text" },
+    ]) {
+      cell.addOutput({ output_type: "display_data", data });
+    }
+
+    const exported = await exportHtml(t);
+    const output = exported.querySelector(".cell-output");
+    assert.deepEqual(
+      [...output.querySelectorAll("strong")].map((node) => node.textContent),
+      ["HTML", "Markdown"],
+    );
+    assert.equal(output.querySelectorAll("svg").length, 2);
+    for (const svg of output.querySelectorAll("svg")) assert.ok(svg.querySelector("path"));
+    assert.equal(output.querySelector("script, label, [data-mjx-error]"), null);
+    assert.ok(output.textContent.includes("<label>"));
+    assert.ok(!output.textContent.includes("ignored"));
+  });
+
+  it("escapes oversized LaTeX output without flattening it into a math request", async (t) => {
+    const source = ["$<tag>", "x".repeat(1024 * 1024), "$"];
+    editor.document.getCell(0).addOutput({
+      output_type: "display_data",
+      data: { "text/latex": source },
+    });
+    const exported = await exportHtml(t);
+    const output = exported.querySelector(".cell-output pre");
+    assert.equal(output.textContent, source.join(""));
+    assert.equal(output.querySelector("tag, svg"), null);
+  });
+
+  it("shares the markup expansion budget across Markdown cells and stored outputs", async (t) => {
+    const { captureNotebook, renderHtml } = require("../../lib/document/notebook-export");
+    const { snapshot } = require("../../lib/cells/cell-source");
+    const conversions = [];
+    t.mock.method(lumine.tools.markdown, "renderAsync", async (source) => {
+      conversions.push(source);
+      return `<p>${source}</p>`;
+    });
+    const cells = [
+      { type: "markdown", getSourceSnapshot: () => snapshot("$x$") },
+      {
+        type: "code",
+        getSourceSnapshot: () => snapshot("print()"),
+        outputs: ["$y$", "<tag>$z$"].map((source) => ({
+          output_type: "display_data",
+          data: { "text/markdown": source },
+        })),
+      },
+    ];
+    const captured = captureNotebook({ cells }, "Test", true);
+    // Two pairs of paragraph tags exceed the ten-unit budget.
+    const html = await renderHtml(captured, new AbortController().signal, 10);
+    const exported = new DOMParser().parseFromString(html.toString(), "text/html");
+    assert.deepEqual(conversions, ["$x$", "$y$"]);
+    assert.equal(exported.querySelector(".cell-markdown p").textContent, "$x$");
+    assert.deepEqual(
+      [...exported.querySelectorAll(".cell-output pre")].map((node) => node.textContent),
+      ["$y$", "<tag>$z$"],
+    );
+    assert.equal(exported.querySelector("tag"), null);
+  });
+
+  it("cancels the last Markdown conversion before assembling the HTML document", async (t) => {
+    const { renderHtml } = require("../../lib/document/notebook-export");
+    const { snapshot } = require("../../lib/cells/cell-source");
+    const controller = new AbortController();
+    let received;
+    t.mock.method(lumine.tools.markdown, "renderAsync", async (_source, { signal }) => {
+      received = signal;
+      controller.abort();
+      return "late result";
+    });
+    const cells = [{ type: "markdown", source: snapshot("$x$") }];
+    await assert.rejects(renderHtml({ title: "Test", cells }, controller.signal), {
+      name: "AbortError",
+    });
+    assert.equal(received, controller.signal);
+  });
+
   it("preserves literal code and stream text while exporting ordinary code cells", async (t) => {
     const source = "print('<owned>&')";
     editor.document.updateCellSource(0, source, editor);

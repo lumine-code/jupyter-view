@@ -81,6 +81,12 @@ Commands available in `.jupyter-output-container`:
 
 Use **Open…** in the tree view to choose Jupyter View or Text Editor for a notebook, or **New…** to create a notebook in the workspace center.
 
+## Usage
+
+Write inline math as `$x^2$` in Markdown cells. Use `$$` delimiters or a fenced `math` block for display equations. Lumine renders formulas locally with MathJax. Saved Markdown and LaTeX outputs also work without a running kernel or the Jupyter REPL package. HTML export embeds the rendered formulas as SVG for offline viewing.
+
+HTML export renders up to 1 Mi UTF-16 units of source per Markdown cell or Markdown or LaTeX output. It allows up to 24 Mi additional UTF-16 units of generated markup across the notebook. Entries over these limits retain their source as escaped text.
+
 ## Services
 
 - `launcher.provider`: provided to create new notebook items through Launcher.
@@ -96,7 +102,7 @@ Use **Open…** in the tree view to choose Jupyter View or Text Editor for a not
 - `autocomplete.watch-editor`: consumed to keep autocomplete active in notebook cell editors.
 - `linter.editors`: consumed to register the backing source editor for linting, since only pane items are linted on their own, and each cell editor render-only so projected diagnostics draw inside the cells.
 - `linter.lint`: consumed to refresh a notebook's backing editor when language server coverage changes.
-- `jupyter.output`: consumed to render stored outputs with jupyter-repl's renderers; without it a notebook falls back to text and images.
+- `jupyter.output`: consumed to render rich output with Jupyter REPL. Without it, notebooks still display Markdown, LaTeX, text, images and errors.
 - `jupyter.execution`: consumed to execute captured notebook targets with separate acceptance and completion.
 - `jupyter.kernel`: consumed to interrupt, restart, or shut down the kernel serving a notebook.
 - `scrollmap.widget`: consumed to render notebook scrollmap markers in a standalone scrollbar widget.

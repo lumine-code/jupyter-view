@@ -4,16 +4,16 @@
  *
  * The rendering itself comes from jupyter-repl's `jupyter.output` service —
  * one implementation, one copy of the heavy renderers, shared by the whole
- * family. Without the service (jupyter-repl absent) a minimal built-in
- * fallback keeps a notebook readable: plain text, images, streams and error
- * text. Full fidelity — ANSI colour, plotly, vega, LaTeX, markdown, html —
- * arrives with the hub, as every jupyter package README already states.
+ * family. Without the service, core still renders Markdown and LaTeX beside
+ * the built-in plain text, images, streams and errors.
  */
 
 const etch = require("@lumine-code/etch");
 const Anser = require("anser");
 const outputRenderer = require("../output-renderer");
 const { optionsForOutput } = require("./traceback-navigation");
+const { MAX_RICH_SOURCE_UNITS, richOutput } = require("../presentation/markdown");
+const NotebookText = require("../presentation/notebook-text");
 
 function asText(value) {
   if (Array.isArray(value)) return value.join("");
@@ -26,7 +26,6 @@ function asPlainText(value) {
 
 const FALLBACK_IMAGE_MIMES = ["image/webp", "image/png", "image/jpeg", "image/gif"];
 
-/** The readable-without-the-hub subset: text, images, streams, error text. */
 function renderFallbackOutput(output) {
   if (output.output_type === "stream") {
     return (
@@ -44,6 +43,15 @@ function renderFallbackOutput(output) {
   }
   if (output.output_type === "display_data" || output.output_type === "execute_result") {
     const data = output.data || {};
+    const rich = richOutput(data);
+    if (rich && rich.size <= MAX_RICH_SOURCE_UNITS)
+      return (
+        <NotebookText
+          className={`output-${rich.format}`}
+          format={rich.format}
+          source={asText(rich.source)}
+        />
+      );
     const imageMime = FALLBACK_IMAGE_MIMES.find((mime) => data[mime]);
     if (imageMime) {
       const src = `data:${imageMime};base64,${asText(data[imageMime]).replace(/\s/g, "")}`;
@@ -52,6 +60,7 @@ function renderFallbackOutput(output) {
     if (data["text/plain"]) {
       return <pre className="output-text">{asPlainText(data["text/plain"])}</pre>;
     }
+    if (rich) return <pre className="output-text">{asText(rich.source)}</pre>;
     return null;
   }
   if (output.text) {

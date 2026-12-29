@@ -8,7 +8,8 @@ const { CompositeDisposable } = require("lumine");
 const OutputView = require("../output/output-view");
 const Anser = require("anser");
 const notebookIcon = require("../presentation/notebook-icon");
-const { renderMarkdown } = require("../presentation/markdown");
+const { MAX_RICH_SOURCE_UNITS } = require("../presentation/markdown");
+const NotebookText = require("../presentation/notebook-text");
 const {
   getGrammarScopesForLanguage,
   languageIdForGrammar,
@@ -112,6 +113,7 @@ class CellView {
     this.editor = null;
     this._lastKnownSource = cellSource.forCell(props.cell);
     this._lastKnownType = props.cell ? props.cell.type : "code"; // Track cell type for change detection
+    this._lastKnownRendered = !this.showsEditor;
     this._lastKnownLanguage = this.grammarLanguage();
     this._editorIsDirty = false; // Track if editor has unsaved changes
     this._updatingFromExternal = false; // Guard against feedback loops when syncing from other editors
@@ -133,7 +135,7 @@ class CellView {
 
   isMarkdownRendered(cell, active, mode) {
     if (!cell || cell.type !== "markdown") return false;
-    if (cellSource.forCell(cell).length > 1024 * 1024) return false;
+    if (cellSource.forCell(cell).length > MAX_RICH_SOURCE_UNITS) return false;
     return !active || mode !== "edit";
   }
 
@@ -271,22 +273,16 @@ class CellView {
             <EditorHost ref="editorHost" editorElement={this.editorElement} />
           )
         ) : (
-          <div
+          <NotebookText
             className="markdown-rendered"
-            innerHTML={this.renderedMarkdown(cell)}
+            format="markdown"
+            source={cellSource.forCell(cell)}
+            deferred={this.contentDeferred || cell.inputVisible === false}
             onClick={this.handleMarkdownClick}
           />
         )}
       </div>
     );
-  }
-
-  renderedMarkdown(cell) {
-    const source = cellSource.forCell(cell);
-    if (!this.markdown || !cellSource.equal(this.markdown.source, source)) {
-      this.markdown = { source, html: renderMarkdown(source.toString()) };
-    }
-    return this.markdown.html;
   }
 
   // A fast scan can cross an entire cell in one frame. Show a bounded
@@ -1030,12 +1026,13 @@ class CellView {
 
     // The editor is rebuilt only when the cell stops (or starts) being one:
     // its type changed, or markdown switched between rendered and editable.
-    // Use _lastKnownType, since the cell object is mutated in place.
+    // Both type and source length can change in place. Reading oldProps.cell
+    // here could miss a transition across the rich text rendering limit.
     const typeChanged = this._lastKnownType !== props.cell.type;
-    const wasRendered = this.isMarkdownRendered(oldProps.cell, oldProps.active, oldProps.mode);
-    const willBeRendered = this.isMarkdownRendered(props.cell, props.active, props.mode);
+    const wasRendered = this._lastKnownRendered;
+    this._lastKnownRendered = !this.showsEditor;
 
-    if (typeChanged || wasRendered !== willBeRendered) {
+    if (typeChanged || wasRendered !== this._lastKnownRendered) {
       this.scrollOffsets = this.restoreOffsets = null;
       this.destroyEditor();
       this._lastKnownSource = cellSource.forCell(props.cell);

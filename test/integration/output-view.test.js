@@ -65,6 +65,65 @@ describe("output view", () => {
   });
 
   describe("without the jupyter.output service", () => {
+    it("renders stored Markdown and LaTeX ahead of images and plain text", async () => {
+      const outputs = [
+        {
+          output_type: "display_data",
+          data: {
+            "text/markdown": ["**Value** $x", "^2$"],
+            "text/latex": "$ignored$",
+            "image/png": "AAAA",
+          },
+        },
+        {
+          output_type: "execute_result",
+          data: { "text/latex": ["<b>safe</b> $$\\frac{1}", "{2}$$"], "text/plain": "ignored" },
+        },
+      ];
+      const stored = JSON.stringify(outputs);
+      view = mount(outputs);
+      await globalThis.conditionPromise(
+        () => view.element.querySelectorAll("svg").length === 2,
+        "render stored Markdown and LaTeX outputs",
+        30000,
+      );
+      assert.equal(view.element.querySelector(".output-markdown strong").textContent, "Value");
+      assert.ok(view.element.querySelector(".output-markdown .lumine-math-inline svg path"));
+      assert.ok(view.element.querySelector(".output-latex .lumine-math-display svg path"));
+      assert.ok(view.element.textContent.includes("<b>safe</b>"));
+      assert.equal(view.element.querySelector("b, img, [data-mjx-error]"), null);
+      assert.equal(JSON.stringify(outputs), stored);
+    });
+
+    it("cancels the fallback render when a Jupyter renderer arrives", async (t) => {
+      const result = Promise.withResolvers();
+      const request = t.mock.method(lumine.tools.markdown, "renderAsync", () => result.promise);
+      view = mount([{ output_type: "display_data", data: { "text/markdown": "$x$" } }]);
+      const { signal } = request.mock.calls[0].arguments[1];
+      setRenderer(fakeService());
+      flush(view);
+      assert.equal(signal.aborted, true);
+      result.resolve("<strong>late</strong>");
+      await globalThis.flushMicrotasks(4);
+      assert.equal(view.element.querySelector(".service-rendered").textContent, "display_data");
+      assert.equal(view.element.querySelector("strong"), null);
+    });
+
+    it("uses the plain fallback for oversized rich output before joining its lines", (t) => {
+      const source = Array(33).fill("x".repeat(32768));
+      source.join = t.mock.fn(() => {
+        throw new Error("Unnecessary output allocation");
+      });
+      view = mount([
+        {
+          output_type: "display_data",
+          data: { "text/latex": source, "text/plain": "fallback" },
+        },
+      ]);
+      assert.equal(view.element.textContent, "fallback");
+      assert.equal(source.join.mock.callCount(), 0);
+    });
+
     it("renders a stream as plain text", () => {
       view = mount([{ output_type: "stream", name: "stdout", text: "hello" }]);
 

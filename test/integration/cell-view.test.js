@@ -124,6 +124,141 @@ describe("cell view", () => {
     assert.ok(rendered.innerHTML.includes("<h1>"));
   });
 
+  it("typesets math in rendered Markdown and keeps code literal", async () => {
+    view = mount(makeCell({ type: "markdown", source: "Area $\\pi r^2$ and `$x$`." }));
+    const body = view.element.querySelector(".markdown-rendered");
+    await globalThis.conditionPromise(
+      () => body.querySelector(".lumine-math-inline svg path"),
+      "render the formula in the Markdown cell",
+      30000,
+    );
+    assert.equal(body.querySelectorAll("svg").length, 1);
+    assert.equal(body.querySelector("code").textContent, "$x$");
+    assert.equal(body.querySelector("[data-mjx-error]"), null);
+  });
+
+  it("retires stale math on edits and reuses the result on unrelated updates", async (t) => {
+    const requests = [];
+    t.mock.method(lumine.tools.markdown, "renderAsync", (source, { signal, math }) => {
+      const request = Promise.withResolvers();
+      requests.push({ ...request, signal, source, math });
+      return request.promise;
+    });
+    const cell = makeCell({ type: "markdown", source: "$x$ <script>bad()</script>" });
+    view = mount(cell);
+    assert.equal(view.element.querySelector("script"), null);
+    assert.equal(requests.length, 1);
+    assert.equal(requests[0].math, true);
+
+    cell.source = "$y$";
+    view.update({ cell }, { sync: true });
+    assert.equal(requests[0].signal.aborted, true);
+    assert.equal(requests[1].source, "$y$");
+    requests[1].resolve("<strong>current</strong>");
+    await globalThis.waitForFrames(() => view.element.querySelector(".markdown-rendered strong"));
+    const current = view.element.querySelector(".markdown-rendered strong");
+    requests[0].resolve("<strong>stale</strong>");
+    await globalThis.flushMicrotasks(4);
+    view.update({ cell, selected: true }, { sync: true });
+    assert.equal(requests.length, 2);
+    assert.equal(view.element.querySelector(".markdown-rendered strong"), current);
+    assert.equal(current.textContent, "current");
+
+    cell.source = "$z$";
+    view.update({ cell }, { sync: true });
+    view.update({ cell, active: true, mode: "edit" }, { sync: true });
+    assert.equal(requests[2].signal.aborted, true);
+    requests[2].resolve("<strong>late</strong>");
+    await globalThis.flushMicrotasks(4);
+    assert.equal(view.editor.getText(), "$z$");
+    assert.equal(view.element.querySelector(".markdown-rendered"), null);
+  });
+
+  it("defers offscreen math and retires requests on deferral and destruction", async (t) => {
+    const requests = [];
+    t.mock.method(lumine.tools.markdown, "renderAsync", (_source, { signal }) => {
+      const request = Promise.withResolvers();
+      requests.push({ ...request, signal });
+      return request.promise;
+    });
+    const cell = makeCell({ type: "markdown", source: "$x$" });
+    const notebookView = {
+      cellViewport: { watch() {}, forget() {} },
+      isCellDragging: () => false,
+    };
+    view = mount(cell, { deferContent: true, notebookView });
+    assert.equal(requests.length, 0);
+    view.materialize({ fromViewport: true });
+    assert.equal(requests.length, 1);
+    view.defer(100);
+    assert.equal(requests[0].signal.aborted, true);
+    view.materialize({ fromViewport: true });
+    assert.equal(requests.length, 2);
+    await view.destroy();
+    view = null;
+    assert.equal(requests[1].signal.aborted, true);
+    for (const request of requests) request.resolve("<strong>late</strong>");
+    await globalThis.flushMicrotasks(4);
+  });
+
+  it("releases completed math while deferred or hidden and restores the full source", async (t) => {
+    const render = t.mock.method(
+      lumine.tools.markdown,
+      "renderAsync",
+      async () => '<svg width="100" height="120"><path d="M0 0 L10 10"></path></svg>',
+    );
+    const cell = makeCell({
+      type: "markdown",
+      source: "$x$ <b>literal</b> " + "x".repeat(3000) + "$y$",
+    });
+    const notebookView = {
+      cellViewport: { watch() {}, forget() {} },
+      isCellDragging: () => false,
+    };
+    view = mount(cell, { deferContent: true, notebookView });
+    globalThis.attachToDOM(view.element);
+    const body = view.element.querySelector(".markdown-rendered");
+    const checkPlaceholder = () => {
+      assert.equal(body.querySelector("svg, b"), null);
+      assert.equal(body.textContent, cell.source.slice(0, 2048));
+    };
+    view.materialize({ fromViewport: true });
+    await globalThis.waitForFrames(() => body.querySelector("svg"));
+    const height = view.element.getBoundingClientRect().height;
+    view.defer(height);
+    checkPlaceholder();
+    assert.ok(Math.abs(view.element.getBoundingClientRect().height - height) <= 1);
+    view.materialize({ fromViewport: true });
+    await globalThis.waitForFrames(() => body.querySelector("svg"));
+    cell.inputVisible = false;
+    view.update({ cell }, { sync: true });
+    checkPlaceholder();
+    cell.inputVisible = true;
+    view.update({ cell }, { sync: true });
+    await globalThis.waitForFrames(() => body.querySelector("svg"));
+    assert.equal(render.mock.callCount(), 3);
+    for (const call of render.mock.calls) assert.equal(call.arguments[0], cell.source);
+  });
+
+  it("switches between a pending formula and the editor across the rich source limit", async (t) => {
+    const result = Promise.withResolvers();
+    const render = t.mock.method(lumine.tools.markdown, "renderAsync", () => result.promise);
+    const cell = makeCell({ type: "markdown", source: "$x$" });
+    view = mount(cell);
+    const { signal } = render.mock.calls[0].arguments[1];
+    cell.source = ("x".repeat(1024) + "\n").repeat(1024);
+    view.update({ cell }, { sync: true });
+    assert.equal(signal.aborted, true);
+    assert.equal(view.editor?.getBuffer().getLength(), cell.source.length);
+    assert.equal(view.element.querySelector(".markdown-rendered"), null);
+    cell.source = "# Small again";
+    view.update({ cell }, { sync: true });
+    result.resolve("<strong>late</strong>");
+    await globalThis.flushMicrotasks(4);
+    assert.equal(view.editor, null);
+    assert.equal(view.element.querySelector(".markdown-rendered h1").textContent, "Small again");
+  });
+
   it("swaps markdown for an editor on edit, and back again", () => {
     view = mount(makeCell({ type: "markdown", source: "# Head" }));
     assert.ok(view.element.querySelector(".markdown-rendered"));
