@@ -89,6 +89,10 @@ describe("notebook rendered HTML export", () => {
       ["HTML", "Markdown"],
     );
     assert.equal(output.querySelectorAll("svg").length, 2);
+    const labels = Array.from(output.querySelectorAll('[role="math"]'), (el) =>
+      el.getAttribute("aria-label"),
+    );
+    assert.deepEqual(labels, ["x^2", "\\mathbb{R}"]);
     for (const svg of output.querySelectorAll("svg")) assert.ok(svg.querySelector("path"));
     assert.equal(output.querySelector("script, label, [data-mjx-error]"), null);
     assert.ok(output.textContent.includes("<label>"));
