@@ -2,7 +2,10 @@
 
 const assert = require("node:assert/strict");
 const test = require("node:test");
-const { NotebookNavigation } = require("../../lib/presentation/notebook-navigation");
+const {
+  NotebookNavigation,
+  buildNavigationTree,
+} = require("../../lib/presentation/notebook-navigation");
 
 function heading(text, level, cellIndex, cellRow = 0) {
   return { text, level, cellIndex, cellRow, classList: [] };
@@ -108,4 +111,50 @@ test("publishes empty and bounded outlines as complete snapshots without losing 
   assert.deepEqual(snapshot.headers[1].classList, ["text-subtle"]);
   assert.equal(navigation.update(headings, 8, [8]).headers, null);
   assert.equal(navigation.headers[1].currentCount, 1);
+});
+
+test("updates only the previous and current bands and both active heading paths", () => {
+  const headings = Array.from({ length: 3000 }, (_, i) => heading(String(i), (i % 3) + 1, i));
+  const navigation = new NotebookNavigation();
+  const { headers } = navigation.update(headings, 2, [1, 2, 3]);
+  const unrelated = headers[500];
+  Object.defineProperty(unrelated, "cellIndex", {
+    get() {
+      throw new Error("Unrelated heading visited during navigation");
+    },
+  });
+  const update = navigation.update(headings, 2999, [2998, 2999]);
+  assert.deepEqual(
+    update.stateChanges.map(({ path }) => path),
+    [[999], [999, 0], [999, 0, 0], [1], [0], [0, 0], [0, 0, 0]],
+  );
+  assert.equal(headers[0].stackCount, 0);
+  assert.equal(headers[999].stackCount, 1);
+  assert.equal(headers[999].children[0].visibility, 1);
+  assert.equal(headers[999].children[0].children[0].currentCount, 1);
+});
+
+test("matches a fresh tree for multiple headings per cell and shared ancestors", () => {
+  const headings = [
+    heading("Parent", 1, 0),
+    heading("A", 2, 1),
+    heading("AA", 3, 1, 1),
+    heading("B", 2, 2),
+    heading("C", 2, 2, 1),
+    heading("Next", 1, 2, 2),
+    heading("D", 2, 3),
+  ];
+  const navigation = new NotebookNavigation();
+  for (const [active, visible] of [
+    [1, [1, 2]],
+    [2, [2, 3]],
+    [2, [1, 2]],
+    [0, []],
+    [3, [0, 1]],
+    [8, [2]],
+    [1, [1]],
+  ]) {
+    navigation.update(headings, active, visible);
+    assert.deepEqual(navigation.headers, buildNavigationTree(headings, active, visible));
+  }
 });

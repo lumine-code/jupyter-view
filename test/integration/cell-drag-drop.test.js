@@ -168,7 +168,7 @@ describe("notebook cell drag and drop", () => {
     observer.observe(cellElement(notebook.editor, "d"), { attributes: true });
     window.dispatchEvent(new FocusEvent("blur"));
     assert.equal(view._dragLeaveFrame, null);
-    assert.equal(view._autoScrollInterval, null);
+    assert.equal(view._autoScrollFrame.pending, false);
     assert.equal(view.draggingCellIds.size, 0);
     assert.equal(view.cellsContainer.querySelector(".dragging, .drop-above, .drop-below"), null);
     assert.equal(observer.takeRecords().length, 0);
@@ -193,7 +193,7 @@ describe("notebook cell drag and drop", () => {
     pane.activateItem(other);
     await new Promise(requestAnimationFrame);
     assert.equal(view.draggingCellIds.size, 0);
-    assert.equal(view._autoScrollInterval, null);
+    assert.equal(view._autoScrollFrame.pending, false);
     assert.equal(view.cellsContainer.querySelector(".dragging, .drop-above, .drop-below"), null);
   });
 
@@ -424,6 +424,62 @@ describe("notebook cell drag and drop", () => {
       assert.equal(target.boundaryIndex, boundary);
       assert.ok(measurements <= 6);
     }
+  });
+
+  it("tracks the drop boundary and subpixel motion under a stationary drag", async (t) => {
+    const ids = ["a", "b", "c", "d", "e", "f"];
+    const notebook = await buildNotebook(ids);
+    const { view } = notebook.editor;
+    const port = view.cellsContainer;
+    let offset = 0;
+    Object.defineProperties(port, {
+      clientHeight: { value: 300 },
+      scrollHeight: { value: 600 },
+      scrollTop: {
+        get: () => offset,
+        set: (value) => {
+          offset = Math.round(value);
+        },
+      },
+    });
+    t.mock.method(port, "getBoundingClientRect", () => ({ top: 0, bottom: 300, height: 300 }));
+    for (const [index, id] of ids.entries()) {
+      t.mock.method(cellElement(notebook.editor, id), "getBoundingClientRect", () => {
+        const top = index * 100 - offset;
+        return { top, bottom: top + 100, height: 100 };
+      });
+    }
+
+    const transfer = startDrag(notebook, "a");
+    const initial = cellElement(notebook.editor, "c");
+    transfer.mode = "protected";
+    for (const hz of [60, 120, 165]) {
+      dragEvent("dragover", initial, transfer, { y: 241 });
+      assert.equal(view._autoScrollFrame.pending, true);
+      const start = view._autoScrollTime;
+      for (let i = 1; i <= hz; i++) view.advanceAutoScroll(start + (1000 * i) / hz);
+      assert.equal(offset, 16);
+      dragEvent("dragover", port, transfer, { y: 59 });
+      for (let i = 1; i <= hz; i++) view.advanceAutoScroll(start + 1000 + (1000 * i) / hz);
+      assert.equal(offset, 0);
+      dragEvent("dragover", port, transfer, { y: 150 });
+      assert.equal(view._autoScrollFrame.pending, false);
+    }
+
+    dragEvent("dragover", initial, transfer, { y: 270 });
+    assert.equal(view.getCellDropPosition("d"), "above");
+    const start = view._autoScrollTime;
+    for (let i = 1; i <= 20; i++) view.advanceAutoScroll(start + i * 16);
+    assert.equal(offset, 150);
+    assert.equal(view.getCellDropPosition("d"), null);
+    assert.equal(view.getCellDropPosition("e"), "above");
+    transfer.mode = "readonly";
+    dragEvent("drop", initial, transfer, { y: 270 });
+    assert.equal(view._autoScrollFrame.pending, false);
+    assert.deepEqual(
+      notebook.document.cells.map((cell) => cell.id),
+      ["b", "c", "d", "a", "e", "f"],
+    );
   });
 
   it("moves a cell using stable ids from the drag payload", async (t) => {
@@ -745,14 +801,13 @@ describe("notebook cell drag and drop", () => {
     );
     dataTransfer.mode = "protected";
     dragEvent("dragover", cellB, dataTransfer);
-    notebook.editor.view._autoScrollSpeed = 1;
     notebook.editor.view.startAutoScroll();
 
     notebook.document.deleteCell(0);
 
     assert.equal(notebook.editor.view.getDraggingCell(), null);
     assert.equal(notebook.editor.view.draggingCellIds.size, 0);
-    assert.equal(notebook.editor.view._autoScrollInterval, null);
+    assert.equal(notebook.editor.view._autoScrollFrame.pending, false);
     assert.equal(cellB.classList.contains("drop-above"), false);
     assert.equal(cellB.classList.contains("drop-below"), false);
   });

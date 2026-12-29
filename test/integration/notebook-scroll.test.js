@@ -16,22 +16,45 @@ describe("notebook editor scrolling", () => {
     };
     editor = { getLineHeightInPixels: () => 20, verticalScrollMargin: 0 };
     const editorElement = {
+      isConnected: true,
       getBoundingClientRect: () => ({ top: 0 }),
-      pixelPositionForScreenPosition: (point) => ({ top: point.row * 20 }),
+      pixelPositionAfterBlocksForScreenRow: (row) => row * 20,
     };
     view = Object.create(NotebookView.prototype);
     view.props = { cells: [{ id: "cell" }] };
-    view.refs = { "cell-cell": { editorElement }, cellsContainer: container };
+    view.refs = { "cell-cell": { editor, editorElement }, cellsContainer: container };
   });
 
-  const reveal = (row, mode, endRow = row, reversed = true) =>
+  const reveal = (row, mode, endRow = row, reversed = true) => {
     view.scrollToEditorRange(0, editor, {
       screenRange: new Range([row, 0], [endRow, 0]),
       options: { mode, reversed },
     });
+    return lumine.views.getNextUpdatePromise();
+  };
 
-  it("keeps nearest requests still while the target is visible", () => {
-    reveal(8, [0, 100]);
+  it("measures only the latest requested rows and drops a replaced editor before reading layout", async (t) => {
+    const cell = view.getCellView("cell");
+    const measure = t.mock.method(cell.editorElement, "pixelPositionAfterBlocksForScreenRow");
+    const request = (row) =>
+      view.scrollToEditorRange(0, editor, {
+        screenRange: new Range([row, 100], [row, 101]),
+        options: { mode: [0, 100] },
+      });
+    request(500);
+    request(8);
+    assert.equal(measure.mock.callCount(), 0);
+    await lumine.views.getNextUpdatePromise();
+    assert.deepEqual(globalThis.callArgs(measure), [[8, { viewport: true }]]);
+    request(700);
+    cell.editor = {};
+    await lumine.views.getNextUpdatePromise();
+    assert.equal(measure.mock.callCount(), 1);
+    assert.equal(container.scrollTo.mock.callCount(), 0);
+  });
+
+  it("keeps nearest requests still while the target is visible", async () => {
+    await reveal(8, [0, 100]);
     assert.equal(container.scrollTo.mock.callCount(), 0);
     assert.deepEqual(globalThis.callArgs(lumine.scrollbars.reveal), [[container]]);
   });
@@ -45,47 +68,55 @@ describe("notebook editor scrolling", () => {
     assert.equal(container.scrollTo.mock.callCount(), 0);
   });
 
-  it("interrupts a pending scroll step before revealing a cursor", (t) => {
+  it("interrupts a pending scroll step before revealing a cursor", async (t) => {
     view.pageScroller = { interrupt: t.mock.fn() };
-    reveal(3, [0, 100]);
+    await reveal(3, [0, 100]);
     assert.ok(view.pageScroller.interrupt.mock.callCount() > 0);
   });
 
-  it("lands a downward navigation at the configured lower bound", () => {
-    reveal(8, [0, 50]);
+  it("respects a later explicit scroll while the editor is laying out", async () => {
+    const first = reveal(8, [0, 50]);
+    container.scrollTop = 500;
+    await first;
+    assert.equal(container.scrollTo.mock.callCount(), 0);
+    assert.equal(container.scrollTop, 500);
+  });
+
+  it("lands a downward navigation at the configured lower bound", async () => {
+    await reveal(8, [0, 50]);
     assert.deepEqual(globalThis.callArgs(container.scrollTo), [
       [{ top: 170, behavior: "instant" }],
     ]);
   });
 
-  it("keeps a target already inside the navigation zone still", () => {
-    reveal(3, [0, 50]);
+  it("keeps a target already inside the navigation zone still", async () => {
+    await reveal(3, [0, 50]);
     assert.equal(container.scrollTo.mock.callCount(), 0);
   });
 
-  it("uses the opposite landing edge for an inverted zone", () => {
-    reveal(8, [50, 0]);
+  it("uses the opposite landing edge for an inverted zone", async () => {
+    await reveal(8, [50, 0]);
     assert.deepEqual(globalThis.callArgs(container.scrollTo), [
       [{ top: 260, behavior: "instant" }],
     ]);
   });
 
-  it("uses the requested active end for ranges taller than the viewport", () => {
-    reveal(1, [0, 100], 20, false);
+  it("uses the requested active end for ranges taller than the viewport", async () => {
+    await reveal(1, [0, 100], 20, false);
     assert.deepEqual(globalThis.callArgs(container.scrollTo), [
       [{ top: 320, behavior: "instant" }],
     ]);
   });
 
-  it("includes the editor's scroll margin when landing at the top", () => {
+  it("includes the editor's scroll margin when landing at the top", async () => {
     editor.verticalScrollMargin = 1;
-    reveal(0, [0, 100]);
+    await reveal(0, [0, 100]);
     assert.deepEqual(globalThis.callArgs(container.scrollTo), [[{ top: 80, behavior: "instant" }]]);
   });
 
-  it("reveals an editor row above an overflowing horizontal overlay", () => {
+  it("reveals an editor row above an overflowing horizontal overlay", async () => {
     view._scrollEndInset = 10;
-    reveal(9, [0, 100]);
+    await reveal(9, [0, 100]);
     assert.deepEqual(globalThis.callArgs(container.scrollTo), [
       [{ top: 110, behavior: "instant" }],
     ]);

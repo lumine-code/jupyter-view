@@ -23,6 +23,91 @@ describe("notebook scrollmap linter severities", () => {
 });
 
 describe("notebook scrollmap document geometry", () => {
+  it("reuses projected headings while scrolling and remeasures only after the current motion", async (t) => {
+    const positions = [50, 100];
+    const cells = positions.map((_, index) => ({ id: index }));
+    const views = cells.map(({ id }) => ({
+      contentDeferred: true,
+      element: { getBoundingClientRect: t.mock.fn(() => ({ top: positions[id] })) },
+    }));
+    const container = {
+      clientHeight: 200,
+      scrollHeight: 500,
+      scrollTop: 0,
+      getBoundingClientRect: () => ({ top: 0 }),
+    };
+    const earlier = Promise.withResolvers();
+    const latest = Promise.withResolvers();
+    const pageScroller = { active: true, finished: earlier.promise };
+    const child = { cellIndex: 1, level: 2, children: [] };
+    const parent = { cellIndex: 0, level: 1, children: [child], stackCount: 1 };
+    const publish = t.mock.fn((items) => items.map((item) => ({ ...item })));
+    const map = Object.assign(Object.create(NotebookScrollmap.prototype), {
+      editor: {
+        document: { cells },
+        view: {
+          cellsContainer: container,
+          pageScroller,
+          getCellView: (id) => views[id],
+        },
+      },
+      Simplemap: class {},
+      scrollmap: { element: document.createElement("div"), setItems: publish },
+      observedContainer: container,
+      insertScrollmap: () => true,
+      isEnabled: () => true,
+      getThreshold: () => 0,
+      getDepth: () => 0,
+      roots: [parent],
+      headers: [parent, child],
+      linterMessages: [],
+      frame: null,
+    });
+    map.update();
+    child.visibility = 1;
+    assert.ok(map.updateVisibleMarkers([{ path: [0, 0] }]));
+    assert.equal(publish.mock.calls.at(-1).result[1].cls, "marker-jupyter-h2 visible");
+    pageScroller.finished = latest.promise;
+    parent.visibility = 1;
+    assert.ok(map.updateVisibleMarkers([{ path: [0] }]));
+    assert.equal(publish.mock.calls.at(-1).result[0].cls, "marker-jupyter-h1 visible current");
+    earlier.resolve();
+    await globalThis.flushMicrotasks();
+    assert.equal(map.frame, null);
+    for (const view of views) assert.equal(view.element.getBoundingClientRect.mock.callCount(), 1);
+    positions[1] = 125;
+    pageScroller.active = false;
+    latest.resolve();
+    await globalThis.waitForFrames(() => publish.mock.calls.at(-1).result[1].prc === 25);
+    for (const view of views) assert.equal(view.element.getBoundingClientRect.mock.callCount(), 2);
+  });
+
+  it("does not project a deferred diagnostic from a detached retained editor", () => {
+    const map = Object.create(NotebookScrollmap.prototype);
+    const container = {
+      scrollHeight: 500,
+      scrollTop: 25,
+      getBoundingClientRect: () => ({ top: 10 }),
+    };
+    const view = {
+      contentDeferred: true,
+      element: { getBoundingClientRect: () => ({ top: 85 }), offsetHeight: 50 },
+      editorElement: {},
+      editor: {
+        getElement() {
+          throw new Error("detached editor was queried");
+        },
+      },
+    };
+    map.editor = {
+      document: { cells: [{ id: "cell" }] },
+      view: { getCellView: () => view },
+      getLinterMessageCellIndex: () => 0,
+    };
+    const marker = map.markerForLinterMessage({ severity: "error" }, container);
+    assert.deepEqual(marker, { prc: 20, end: 30, cls: "left marker-linter error" });
+  });
+
   it("stops measuring after exceeding the limit of valid markers across all sources", (t) => {
     const container = {
       clientHeight: 100,

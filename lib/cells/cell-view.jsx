@@ -144,7 +144,12 @@ class CellView {
   }
 
   getCellClasses() {
-    const { cell, active, selected, notebookView } = this.props;
+    const { cell, active, notebookView, index } = this.props;
+    // Selection changes update the class directly. A later viewport or
+    // status render must consult the live selection, including its visibility.
+    const selected = notebookView?.selectedCells
+      ? notebookView.showSelection && notebookView.selectedCells.has(index)
+      : this.props.selected;
     const dragging = notebookView?.isCellDragging?.(cell.id) || false;
     const dropPosition = notebookView?.getCellDropPosition?.(cell.id) || null;
     return [
@@ -699,7 +704,9 @@ class CellView {
     this.editorElement.addEventListener("mousedown", (event) => {
       if (event.button === 1) return;
       if (this.props.onFocus) this.props.onFocus();
-      if (this.props.onEnterEditMode) this.props.onEnterEditMode();
+      // The hit-tested position owns this press. Revealing the previous
+      // cursor here could scroll the pressed text away during selection.
+      this.props.onEnterEditMode?.({ reveal: false });
     });
 
     // Handle cursor movement for cell navigation
@@ -1005,9 +1012,14 @@ class CellView {
   updateEditorSizing() {
     const buffer = this.editor?.getBuffer();
     if (!buffer) return;
-    const bounded = buffer.getLength() >= 32 * 1024 * 1024 || buffer.getLineCount() >= 300000;
-    this.editor.update({ autoHeight: !bounded });
-    if (this.editorElement) this.editorElement.style.height = bounded ? "100%" : "";
+    const autoHeight = buffer.getLength() < 32 * 1024 * 1024 && buffer.getLineCount() < 300000;
+    if (this.editor.getAutoHeight() !== autoHeight) {
+      this.editor.update({ autoHeight });
+      this.refs.editorHost?.update({ editorElement: this.editorElement });
+    }
+    const height = autoHeight ? "" : "100%";
+    if (this.editorElement && this.editorElement.style.height !== height)
+      this.editorElement.style.height = height;
   }
 
   setPendingSourceChange(pending) {
@@ -1085,28 +1097,11 @@ class CellView {
 
   focus() {
     this.materialize();
-    if (this.editor && this.editorElement) {
-      // Focus must happen in next frame to work reliably
-      const requestFrame =
-        this.props.requestFrame || ((callback) => lumine.views.updateDocument(callback));
-      requestFrame(() => {
-        if (!this.editorElement) return;
-
-        // preventScroll: true — scrolling is handled by scrollToCell (block: nearest)
-        this.editorElement.focus({ preventScroll: true });
-
-        // Also ensure the text editor model knows it's focused
-        const editorView = this.editorElement;
-        if (editorView && editorView.getModel) {
-          const model = editorView.getModel();
-          if (model) {
-            // This triggers the cursor to appear
-            this.element.closest("lumine-workspace")?.focus();
-            this.editorElement.focus({ preventScroll: true });
-          }
-        }
-      });
-    }
+    // The editor already redirects focus to its input. Refocusing the host
+    // blurs that input and can finish an IME composition or a mouse drag.
+    const element = this.editorElement;
+    if (element?.isConnected && !element.contains(element.ownerDocument.activeElement))
+      element.focus({ preventScroll: true });
   }
 
   // Both heights are rendered from config, so a change is just a re-render.

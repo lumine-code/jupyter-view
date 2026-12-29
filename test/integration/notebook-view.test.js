@@ -31,6 +31,26 @@ describe("notebook view", () => {
 
   const cellElements = () => [...view.element.querySelectorAll(".jupyter-cell")];
 
+  it("preserves live and hidden selection through independent cell renders", () => {
+    view = mount([cell("a"), cell("b")]);
+    const target = view.getCellView("b");
+    view.replaceSelection([1]);
+    const observer = new MutationObserver(() => {});
+    observer.observe(target.element, { attributes: true, attributeFilter: ["class"] });
+    view.updateCellSelectionClasses();
+    assert.equal(observer.takeRecords().length, 0);
+    observer.disconnect();
+    target.props.cell.status = "running";
+    flush(target);
+    assert.ok(target.element.classList.contains("selected"));
+    view._hideSelectionClasses();
+    target.props.cell.status = "idle";
+    flush(target);
+    assert.ok(!target.element.classList.contains("selected"));
+    view.updateCellSelectionClasses();
+    assert.ok(target.element.classList.contains("selected"));
+  });
+
   it("leaves cell focus and notebook mode alone on middle press", (t) => {
     view = mount([cell("a"), cell("b")]);
     const second = view.cellViews.get("b");

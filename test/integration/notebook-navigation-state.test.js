@@ -167,6 +167,71 @@ describe("notebook navigation snapshots and state changes", () => {
     assert.equal(scan.mock.callCount(), 1);
   });
 
+  it("reuses headings for code edits and refreshes mixed replacements", () => {
+    const first = publish.mock.calls.at(-1).arguments[0];
+    notebook.updateCellSource(2, "print(2)");
+    flush();
+    notebook.updateCellSources([{ index: 2, source: "print(3)" }]);
+    flush();
+    assert.equal(scan.mock.callCount(), 1);
+    assert.equal(publish.mock.calls.at(-1).arguments[0], null);
+    notebook.updateCellSources([
+      { index: 2, source: "print(4)" },
+      { index: 1, source: "## Changed" },
+    ]);
+    flush();
+    assert.equal(scan.mock.callCount(), 2);
+    const next = publish.mock.calls.at(-1).arguments[0];
+    assert.notEqual(next, first);
+    assert.equal(next[0].children[0].text, "Changed");
+  });
+
+  it("keeps the next instant request when a navigation callback changes the selection", () => {
+    let first = true;
+    const changes = [];
+    subscriptions.add(
+      editor.observeNavigationHeaders((headers, options) => {
+        changes.push(options.instant);
+        if (first) {
+          first = false;
+          editor.setActiveCell(2);
+        }
+      }),
+    );
+    flush();
+    flush();
+    assert.deepEqual(changes, [true, true]);
+  });
+
+  it("publishes the new outline to synchronous change readers without a second scan", () => {
+    let title;
+    subscriptions.add(
+      editor.onDidChange(() => {
+        title = editor.getNavigationHeaders([])[0].text;
+      }),
+    );
+    notebook.updateCellSource(0, "# Changed parent");
+    assert.equal(title, "Changed parent");
+    flush();
+    assert.equal(scan.mock.callCount(), 2);
+  });
+
+  it("finds the visible heading above a hidden scroll-past-end spacer", (t) => {
+    editor.getVisibleNavigationCellIndexes.mock.restore();
+    const container = (editor.view.cellsContainer = document.createElement("div"));
+    const first = document.createElement("div");
+    first.dataset.cellId = "parent";
+    const scrollTail = document.createElement("div");
+    scrollTail.hidden = true;
+    container.append(first, scrollTail);
+    editor.view.refs = { scrollTail };
+    t.mock.method(container, "getBoundingClientRect", () => ({ top: 50, bottom: 450 }));
+    t.mock.method(first, "getBoundingClientRect", () => ({ top: 50, bottom: 120 }));
+    const measure = t.mock.method(scrollTail, "getBoundingClientRect");
+    assert.deepEqual(editor.getVisibleNavigationCellIndexes(), [0]);
+    assert.equal(measure.mock.callCount(), 0);
+  });
+
   it("keeps scrollmap entries and marker indexes alive across state-only notifications", (t) => {
     const NotebookScrollmap = require("../../lib/integrations/scrollmap-integration");
     t.mock.method(NotebookScrollmap.prototype, "insertScrollmap", () => {});

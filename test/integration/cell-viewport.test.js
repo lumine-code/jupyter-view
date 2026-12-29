@@ -113,6 +113,46 @@ describe("large notebook cell viewport", () => {
     assert.ok(target.outputView.element.isConnected);
   });
 
+  it("reveals edits within both the capped input and the notebook", async () => {
+    lumine.config.set("jupyter-view.input.maxHeight", 120);
+    fixture({ count: 6, lines: 80, withOutput: false });
+    const target = cell(0);
+    const { editor, editorElement } = target;
+    const page = view.cellsContainer;
+    const input = target.editorContainer;
+    await until(() => editor.getLineHeightInPixels() && input.scrollHeight > input.clientHeight);
+    const visible = () => {
+      const top =
+        editorElement.getBoundingClientRect().top +
+        editorElement.pixelPositionAfterBlocksForScreenRow(editor.getCursorScreenPosition().row, {
+          viewport: true,
+        });
+      const bottom = top + editor.getLineHeightInPixels();
+      return [page, input].every((port) => {
+        const start = port.getBoundingClientRect().top;
+        return (
+          top >= start - 1 &&
+          bottom <=
+            start + port.clientHeight - lumine.scrollbars.getGeometry(port).scrollEndInset + 1
+        );
+      });
+    };
+    const before = page.scrollTop;
+    for (const row of [45, 79, 1]) {
+      editor.setCursorBufferPosition([row, 3], { mode: "nearest" });
+      await globalThis.waitForFrames(visible);
+      assert.equal(page.scrollTop, before);
+      if (row === 79) assert.ok(input.scrollTop > 0);
+    }
+    page.scrollTop = page.scrollHeight;
+    editor.setCursorBufferPosition([79, 8], { mode: "nearest" });
+    await globalThis.waitForFrames(visible);
+    const last = input.scrollTop;
+    await editor.insertText("\nvalue");
+    await globalThis.waitForFrames(() => visible() && input.scrollTop > last);
+    assert.ok(editor.lineTextForBufferRow(80).includes("value"));
+  });
+
   it("preserves deferred line boxes and the drag target across a resize and a run", async () => {
     fixture({ withOutput: false });
     await visit(2);

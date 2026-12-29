@@ -5,13 +5,12 @@
 
 const etch = require("@lumine-code/etch");
 etch.setScheduler(lumine.views);
-const { CompositeDisposable, Disposable } = require("lumine");
+const { AnimationFrame, CompositeDisposable, Disposable } = require("lumine");
 const CellView = require("./cells/cell-view");
 const CellViewport = require("./cells/cell-viewport");
 const notebookIcon = require("./presentation/notebook-icon");
 const notebookKernel = require("./execution/notebook-kernel");
 const PresentationFrames = require("./presentation/presentation-frames");
-const { setTimeout: scheduleFocusReset, clearTimeout: cancelFocusReset } = require("node:timers");
 const { hasCellDrag, inspectCellDrag, readCellDrag } = require("./cells/cell-drag");
 const { getGrammarForLanguage, getNotebookLanguage } = require("./document/notebook-language");
 
@@ -34,6 +33,20 @@ const INTERRUPT_UNAVAILABLE = new Set([
   "restarting",
   "shutting-down",
 ]);
+
+// Both the notebook and a height-limited cell can clip the same range.
+// Apply the editor's scroll zone independently to each visible rectangle.
+function revealDelta(top, bottom, height, lineHeight, marginLines, { mode, reversed }) {
+  const maxMargin = Math.floor((height / lineHeight - 1) / 2);
+  const margin = Math.max(0, Math.min(marginLines, maxMargin)) * lineHeight;
+  const travel = height - 2 * margin - (bottom - top);
+  const upper = margin + travel * (mode[0] / 100);
+  const lower = margin + travel * (mode[1] / 100);
+  if (travel < 0) return top - (reversed === false ? lower : upper);
+  if (top < Math.min(upper, lower)) return top - upper;
+  if (top > Math.max(upper, lower)) return top - lower;
+  return 0;
+}
 
 function kernelActions(state) {
   const lifecycle = state?.connectionState ?? state?.executionState;
@@ -87,8 +100,8 @@ class NotebookView {
     this._dropIndicatorElement = null;
     this._dropIndicatorClass = null;
     this._dragLeaveFrame = null;
-    this._autoScrollInterval = null;
-    this._autoScrollSpeed = 0;
+    this._autoScrollFrame = new AnimationFrame();
+    this._dropPointerY = null;
     this._mouseButtonDown = false; // Track mouse button state for selection
     this._observedContainer = null;
     this._scrollEndInset = 0;
@@ -120,6 +133,9 @@ class NotebookView {
     this.element.addEventListener("focusin", this.handleFocusIn.bind(this));
     this.element.addEventListener("focusout", this.handleFocusOut.bind(this));
     this.element.addEventListener("click", this.handleClick.bind(this));
+    const cancelReveal = () => this.cancelEditorReveal();
+    this.element.addEventListener("wheel", cancelReveal, { passive: true, capture: true });
+    this.element.addEventListener("pointerdown", cancelReveal, { passive: true, capture: true });
 
     // Watch for scrollPastEnd setting changes
     this._scrollPastEndConfigOptions = this.scrollPastEndConfigOptions();
@@ -158,6 +174,7 @@ class NotebookView {
   }
 
   prepareWindowChange() {
+    this.cancelEditorReveal();
     this.cellViewport.detach();
     this.pageScroller?.interrupt();
     this.finishCellDrag();
@@ -358,22 +375,21 @@ class NotebookView {
     const { activeCellIndex, editor } = this.props;
 
     const focusSibling = (target, toEnd) => {
-      if (!editor) return;
+      const destination = cellsArray[target];
+      if (!editor || !destination) return;
       editor.setActiveCell(target);
-      this.requestFrame(() => {
-        const view = this.getCellView(cellsArray[target]?.id);
-        if (!view) return;
-        view.focus();
-        if (view.editor) {
-          const row = toEnd ? view.editor.getLastBufferRow() : 0;
-          view.editor.setCursorBufferPosition([row, toEnd ? Infinity : 0], { mode: "zone" });
-        }
-      });
+      if (this.destroyed || this.props.cells[this.props.activeCellIndex] !== destination) return;
+      const view = this.getCellView(destination.id);
+      if (!view) return;
+      view.focus();
+      if (view.editor && this.props.cells[this.props.activeCellIndex] === destination) {
+        const row = toEnd ? view.editor.getLastBufferRow() : 0;
+        view.editor.setCursorBufferPosition([row, toEnd ? Infinity : 0], { mode: "zone" });
+      }
     };
 
     return {
       cell,
-      requestFrame: (callback) => this.requestFrame(callback),
       index,
       active: index === activeCellIndex,
       selected: this.showSelection && this.selectedCells.has(index),
@@ -389,7 +405,7 @@ class NotebookView {
       onFocus: () => editor && editor.setActiveCell(index),
       onSourceChange: (source) => editor && editor.updateCellSource(index, source),
       onLanguageChange: (languageId) => editor && editor.setCellLanguage(index, languageId),
-      onEnterEditMode: () => this.enterEditMode(),
+      onEnterEditMode: (options) => this.enterEditMode(options),
       onEnterCommandMode: () => this.setMode("command"),
       onNavigateToPreviousCell: () => index > 0 && focusSibling(index - 1, true),
       onNavigateToNextCell: () => index < cellsArray.length - 1 && focusSibling(index + 1, false),
@@ -478,6 +494,8 @@ class NotebookView {
 
   handleScroll = () => {
     this.cellViewport.scrolled = true;
+    if (this._dropPointerY !== null && !this._autoScrollFrame.pending)
+      this.updateCellDropIndicator({ clientY: this._dropPointerY });
     for (const callback of this.scrollCallbacks) {
       callback();
     }
@@ -534,6 +552,21 @@ class NotebookView {
     }
     // A structural edit can move a distant cell into view without scrolling.
     this.cellViewport.revealPreviews();
+    if (this.pendingCellFocus) {
+      const { cell, document, previous } = this.pendingCellFocus;
+      this.pendingCellFocus = null;
+      const { cells, activeCellIndex, editor } = this.props;
+      const pane = editor && lumine.workspace.paneForItem(editor);
+      if (
+        this.mode === "edit" &&
+        cells[activeCellIndex] === cell &&
+        this.element.ownerDocument === document &&
+        (!pane || pane.getActiveItem() === editor) &&
+        (document.activeElement === previous ||
+          (!previous?.isConnected && document.activeElement === document.body))
+      )
+        this.enterEditMode();
+    }
   }
 
   addTooltip(element, options) {
@@ -558,9 +591,6 @@ class NotebookView {
     this._dragContainer = container;
     this._dragWindow = container.ownerDocument.defaultView;
 
-    const SCROLL_ZONE = 60; // pixels from edge to trigger scroll
-    const MAX_SCROLL_SPEED = 15; // max pixels per frame
-
     this._dragEnterHandler = (event) => {
       if (!this.claimCellDragEvent(event)) return;
       this.updateCellDropIndicator(event);
@@ -568,30 +598,10 @@ class NotebookView {
 
     this._dragOverHandler = (event) => {
       if (!this.claimCellDragEvent(event)) return;
-
+      const speed = this.dragScrollSpeed(event.clientY);
       this.updateCellDropIndicator(event);
-
-      const rect = this.cellsContainer.getBoundingClientRect();
-      const mouseY = event.clientY;
-
-      // Calculate distance from edges
-      const distFromTop = mouseY - rect.top;
-      const distFromBottom = rect.top + this.scrollViewportHeight() - mouseY;
-
-      if (distFromTop < SCROLL_ZONE) {
-        // Near top - scroll up (negative speed)
-        const intensity = 1 - distFromTop / SCROLL_ZONE;
-        this._autoScrollSpeed = -MAX_SCROLL_SPEED * intensity;
-        this.startAutoScroll();
-      } else if (distFromBottom < SCROLL_ZONE) {
-        // Near bottom - scroll down (positive speed)
-        const intensity = 1 - distFromBottom / SCROLL_ZONE;
-        this._autoScrollSpeed = MAX_SCROLL_SPEED * intensity;
-        this.startAutoScroll();
-      } else {
-        // Not in scroll zone
-        this.stopAutoScroll();
-      }
+      if (speed) this.startAutoScroll();
+      else this.stopAutoScroll();
     };
 
     this._dragLeaveHandler = (event) => {
@@ -681,8 +691,11 @@ class NotebookView {
       const cellIndex = this.getCellIndex(cellId);
       if (cellIndex >= 0) {
         const rect = directElement.getBoundingClientRect();
-        const after = event.clientY >= rect.top + rect.height / 2;
-        return this.cellDropTargetForBoundary(cellIndex + (after ? 1 : 0));
+        // The last dragover target can have scrolled away before release.
+        if (event.clientY >= rect.top && event.clientY <= rect.bottom) {
+          const after = event.clientY >= rect.top + rect.height / 2;
+          return this.cellDropTargetForBoundary(cellIndex + (after ? 1 : 0));
+        }
       }
     }
 
@@ -743,14 +756,17 @@ class NotebookView {
       nextElement === this._dropIndicatorElement &&
       nextClass === this._dropIndicatorClass &&
       nextElement?.classList.contains(nextClass)
-    )
+    ) {
+      this._dropPointerY = event.clientY;
       return;
+    }
     this.clearCellDropIndicator();
     nextElement?.classList.add(nextClass);
     this._dropIndicatorCellId = target?.indicatorCellId || null;
     this._dropIndicatorPosition = target?.indicatorPosition || null;
     this._dropIndicatorElement = nextElement;
     this._dropIndicatorClass = nextClass;
+    this._dropPointerY = nextElement ? event.clientY : null;
     if (nextElement) this.watchCellDragPane();
   }
 
@@ -777,6 +793,7 @@ class NotebookView {
     this._dropIndicatorPosition = null;
     this._dropIndicatorElement = null;
     this._dropIndicatorClass = null;
+    this._dropPointerY = null;
     if (!this.draggingCellIds.size) {
       this._dragPaneSubscription?.dispose();
       this._dragPaneSubscription = null;
@@ -862,24 +879,52 @@ class NotebookView {
     this.clearCellDropIndicator();
   }
 
-  startAutoScroll() {
-    if (this._autoScrollInterval) return;
-
-    const window = this.element.ownerDocument.defaultView;
-    this._autoScrollCancel = window.clearInterval.bind(window);
-    this._autoScrollInterval = window.setInterval(() => {
-      if (this.cellsContainer && this._autoScrollSpeed !== 0) {
-        this.cellsContainer.scrollTop += this._autoScrollSpeed;
-      }
-    }, 16); // ~60fps
+  dragScrollSpeed(clientY) {
+    const height = this.scrollViewportHeight();
+    const zone = Math.min(60, height / 2);
+    if (!zone) return 0;
+    const y = clientY - this.cellsContainer.getBoundingClientRect().top;
+    const distance = Math.min(y, height - y);
+    // Keep the former maximum of 15 px per 16 ms at any refresh rate.
+    const speed = (15 / 16) * Math.max(0, 1 - Math.max(0, distance) / zone);
+    return y < height / 2 ? -speed : speed;
   }
 
+  startAutoScroll() {
+    if (this._autoScrollFrame.pending) return;
+    this.pageScroller?.interrupt();
+    const owner = this.element.ownerDocument.defaultView;
+    this._autoScrollTime = owner.performance.now();
+    this._autoScrollRemainder = 0;
+    this._autoScrollFrame.schedule(owner, this.advanceAutoScroll);
+  }
+
+  advanceAutoScroll = (time) => {
+    const port = this.cellsContainer;
+    if (!port?.isConnected || this._dropPointerY === null) return;
+    const speed = this.dragScrollSpeed(this._dropPointerY);
+    if (!speed) return;
+    const elapsed = Math.max(0, Math.min(50, time - this._autoScrollTime));
+    this._autoScrollTime = Math.max(time, this._autoScrollTime);
+    const before = port.scrollTop;
+    const limit = port.scrollHeight - port.clientHeight;
+    if (speed < 0 ? before <= 0 : before >= limit) return;
+    // Chromium rounds native offsets. Keep subpixel movement near the
+    // margin so a small drag cannot stall on a high-refresh display.
+    const target = Math.max(
+      0,
+      Math.min(limit, before + elapsed * speed + this._autoScrollRemainder),
+    );
+    port.scrollTop = target;
+    const after = port.scrollTop;
+    this._autoScrollRemainder = target - after;
+    if (after !== before) this.updateCellDropIndicator({ clientY: this._dropPointerY });
+    else if (target === 0 || target === limit) return;
+    this._autoScrollFrame.schedule(port.ownerDocument.defaultView, this.advanceAutoScroll);
+  };
+
   stopAutoScroll() {
-    if (this._autoScrollInterval) {
-      this._autoScrollCancel(this._autoScrollInterval);
-      this._autoScrollInterval = null;
-    }
-    this._autoScrollSpeed = 0;
+    this._autoScrollFrame.cancel();
   }
 
   applyScrollPastEnd() {
@@ -916,6 +961,7 @@ class NotebookView {
     const cells = this.props.cells;
     const previous = this.props.activeCellIndex;
     if (!cells || previous === index) return;
+    this.cancelEditorReveal();
     this.props.activeCellIndex = index;
     const ids = [cells[previous]?.id, cells[index]?.id];
     return this.updateCells(ids, { sync: true });
@@ -966,9 +1012,10 @@ class NotebookView {
     }
   }
 
-  enterEditMode() {
+  enterEditMode({ reveal = true } = {}) {
     this.setMode("edit");
     this.focusActiveCellEditor();
+    if (!reveal) return;
     const index = this.props.activeCellIndex;
     const cells = this.props.cells;
     if (cells && cells[index]) {
@@ -983,22 +1030,21 @@ class NotebookView {
    * Focus the active cell's editor without changing mode
    */
   focusActiveCellEditor() {
-    const activeCellIndex = this.props.activeCellIndex;
-    const cells = this.props.cells;
-    if (cells && cells[activeCellIndex]) {
-      const cellView = this.getCellView(cells[activeCellIndex].id);
-      if (cellView) {
-        // Temporarily disable mode switching from focus events
-        this._skipFocusModeChange = true;
-        cellView.focus();
-        // Re-enable after focus events have been processed
-        // Keep the focus guard through the deferred focus-out check.
-        cancelFocusReset(this._focusResetTimer);
-        this._focusResetTimer = scheduleFocusReset(() => {
-          this._focusResetTimer = null;
-          this._skipFocusModeChange = false;
-        }, 50);
-      }
+    this.pendingCellFocus = null;
+    const cell = this.props.cells?.[this.props.activeCellIndex];
+    if (!cell) return;
+    const cellView = this.getCellView(cell.id);
+    if (!cellView) {
+      // An inserted cell gains its editor during the pending Etch patch.
+      const document = this.element.ownerDocument;
+      this.pendingCellFocus = { cell, document, previous: document.activeElement };
+      return;
+    }
+    this._skipFocusModeChange = true;
+    try {
+      cellView.focus();
+    } finally {
+      this._skipFocusModeChange = false;
     }
   }
 
@@ -1206,7 +1252,8 @@ class NotebookView {
     for (const id of this.styledSelection) {
       if (!next.has(id)) this.getCellView(id)?.element?.classList.remove("selected");
     }
-    for (const id of next) this.getCellView(id)?.element?.classList.add("selected");
+    for (const id of next)
+      if (!this.styledSelection.has(id)) this.getCellView(id)?.element?.classList.add("selected");
     this.styledSelection = next;
   }
 
@@ -1294,58 +1341,83 @@ class NotebookView {
 
   scrollToCursor(index, editor, options = { mode: "zone" }) {
     if (!this.cellsContainer || !this.props.cells?.[index]) return;
-    this.revealScrollbars();
     editor.scrollToCursorPosition(options);
   }
 
-  scrollToEditorRange(index, editor, { screenRange, options }) {
-    if (!this.cellsContainer) return;
-    const cells = this.props.cells;
-    if (!cells || !cells[index]) return;
-    const cellView = this.getCellView(cells[index].id);
-    if (!cellView || !cellView.editorElement) return;
+  cancelEditorReveal() {
+    if (!this.revealRead) return;
+    this.revealRead.dispose();
+    this.revealRead = null;
+    this.pendingReveal = null;
+  }
 
+  scrollToEditorRange(index, editor, request) {
+    const cell = this.props.cells?.[index];
+    const view = cell && this.getCellView(cell.id);
+    if (view?.editor !== editor || !this.cellsContainer) return;
+    const input = view.editorContainer;
+    this.pageScroller?.interrupt();
+    if (input) lumine.scrollbars.interrupt?.(input);
+    if (this.destroyed || view.editor !== editor || !this.cellsContainer) return;
+    // Wait for the new line boxes before measuring a growing input. Only
+    // the latest cursor location in a burst has to reach the scrollports.
+    this.pendingReveal = {
+      cell,
+      editor,
+      request,
+      pageOffset: this.cellsContainer.scrollTop,
+      inputOffset: input?.scrollTop,
+    };
+    if (this.revealRead) return;
+    this.revealRead = lumine.views.readDocument(() => {
+      this.revealRead = null;
+      const current = this.pendingReveal;
+      this.pendingReveal = null;
+      if (current) this.revealEditorRange(current);
+    });
+  }
+
+  revealEditorRange({ cell, editor, pageOffset, inputOffset, request: { screenRange, options } }) {
+    const view = this.getCellView(cell.id);
+    const container = this.cellsContainer;
+    if (!container || view?.editor !== editor || !view.editorElement?.isConnected) return;
     const lineHeight = editor.getLineHeightInPixels();
     if (!lineHeight) return;
+    const input = view.editorContainer;
+    // A thumb drag or an explicit scrollTop write after the request wins.
+    if (container.scrollTop !== pageOffset || input?.scrollTop !== inputOffset) return;
     this.revealScrollbars();
-
-    const editorRect = cellView.editorElement.getBoundingClientRect();
-    const containerRect = this.cellsContainer.getBoundingClientRect();
-
-    // Mirror Lumine's getVerticalAutoscrollMargin() logic
-    const containerHeight = this.scrollViewportHeight();
-    const maxMarginLines = Math.floor((containerHeight / lineHeight - 1) / 2);
-    const margin = Math.max(0, Math.min(editor.verticalScrollMargin, maxMarginLines)) * lineHeight;
-
-    const rangeTop =
-      editorRect.top +
-      cellView.editorElement.pixelPositionForScreenPosition(screenRange.start).top -
-      containerRect.top;
-    const rangeBottom =
-      editorRect.top +
-      cellView.editorElement.pixelPositionForScreenPosition(screenRange.end).top +
-      lineHeight -
-      containerRect.top;
-    const [afterLeavingTop, afterLeavingBottom] = options.mode;
-    const travel = containerHeight - 2 * margin - (rangeBottom - rangeTop);
-    const topOffset = margin + travel * (afterLeavingTop / 100);
-    const bottomOffset = margin + travel * (afterLeavingBottom / 100);
-
-    let offset = null;
-    if (travel < 0) {
-      offset = options.reversed !== false ? topOffset : bottomOffset;
-    } else if (rangeTop < Math.min(topOffset, bottomOffset)) {
-      offset = topOffset;
-    } else if (rangeTop > Math.max(topOffset, bottomOffset)) {
-      offset = bottomOffset;
+    if (input) lumine.scrollbars.interrupt?.(input);
+    const element = view.editorElement;
+    if (this.destroyed || view.editor !== editor || !element?.isConnected) return;
+    const margin = editor.verticalScrollMargin;
+    const pageTop = container.getBoundingClientRect().top;
+    const pageHeight = this.scrollViewportHeight();
+    if (!pageHeight) return;
+    const origin = element.getBoundingClientRect().top - pageTop;
+    // Resolving a nonzero column could synchronously render the editor.
+    const rowTop = (row) =>
+      origin + element.pixelPositionAfterBlocksForScreenRow(row, { viewport: true });
+    let top = rowTop(screenRange.start.row);
+    let bottom =
+      (screenRange.end.row === screenRange.start.row ? top : rowTop(screenRange.end.row)) +
+      lineHeight;
+    if (input?.clientHeight && input.scrollHeight > input.clientHeight) {
+      const start = input.getBoundingClientRect().top - pageTop;
+      const height = input.clientHeight - lumine.scrollbars.getGeometry(input).scrollEndInset;
+      const delta = revealDelta(top - start, bottom - start, height, lineHeight, margin, options);
+      if (delta) {
+        const previous = input.scrollTop;
+        input.scrollTo({ top: previous + delta, behavior: "instant" });
+        const moved = input.scrollTop - previous;
+        top -= moved;
+        bottom -= moved;
+      }
+      top = Math.max(start, top);
+      bottom = Math.min(start + height, bottom);
     }
-
-    if (offset !== null) {
-      this.cellsContainer.scrollTo({
-        top: this.cellsContainer.scrollTop + rangeTop - offset,
-        behavior: "instant",
-      });
-    }
+    const delta = revealDelta(top, bottom, pageHeight, lineHeight, margin, options);
+    if (delta) container.scrollTo({ top: container.scrollTop + delta, behavior: "instant" });
   }
 
   scrollToCell(index) {
@@ -1386,17 +1458,19 @@ class NotebookView {
   }
 
   revealScrollbars() {
+    this.cancelEditorReveal();
     this.pageScroller?.interrupt();
     if (this.cellsContainer) lumine.scrollbars.reveal(this.cellsContainer);
   }
 
   destroy() {
     this.destroyed = true;
+    this.cancelEditorReveal();
     this._kernelSubscription.dispose();
     this._heightSubscription.dispose();
     this.kernelActionContext = null;
     this.cellViewport.destroy();
-    cancelFocusReset(this._focusResetTimer);
+    this.pendingCellFocus = null;
     if (this._tooltips) {
       this._tooltips.dispose();
       this._tooltips = null;
@@ -1404,6 +1478,7 @@ class NotebookView {
 
     // Stop any drag lifecycle work before destroying its DOM.
     this.finishCellDrag();
+    this._autoScrollFrame.dispose();
 
     this.pageScroller?.dispose();
 
