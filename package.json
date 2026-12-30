@@ -144,7 +144,7 @@
     }
   },
   "dependencies": {
-    "@lumine-code/etch": "github:lumine-code/etch#d52f792feb979710065c718a25ddbf8006d349c2",
+    "@lumine-code/etch": "github:lumine-code/etch#fe98a8fde74ce6a0e4b2f18705d45210f9cdaec3",
     "anser": "^2.4.0"
   },
   "configSchema": {
