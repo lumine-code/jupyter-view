@@ -286,6 +286,34 @@ describe("large notebook cell viewport", () => {
     }
   });
 
+  it("uses the input line height after editing a distant preview with a different gutter font", async () => {
+    fixture({ count: 540, withOutput: false });
+    await visit(2);
+    const port = view.cellsContainer;
+    const target = cell(461);
+    const row = target.element;
+    port.style.fontSize = "17px";
+    port.style.lineHeight = "24px";
+    port.style.setProperty("--editor-line-height", "1.45");
+    let lines = 4;
+    for (const size of ["14.5px", "1.12em", ""]) {
+      port.style.setProperty("--editor-font-size", size);
+      // Resolve the previous layout before the in-place source edit.
+      assert.ok(row.getBoundingClientRect().height > 0);
+      target.props.cell.source = "changed\n".repeat(lines++);
+      await view.updateCells([target.props.cell.id], { sync: true });
+      const before = row.getBoundingClientRect().height;
+      target.setPreviewVisible(true);
+      assert.equal(row.getBoundingClientRect().height, before, size || "inherited font");
+      target.setPreviewVisible(false);
+    }
+    lumine.config.set("jupyter-view.input.maxHeight", 2);
+    await until(() => row.querySelector(".cell-source-preview").style.height === "2px");
+    const before = row.getBoundingClientRect().height;
+    target.setPreviewVisible(true);
+    assert.equal(row.getBoundingClientRect().height, before, "the gutter is taller than the input");
+  });
+
   it("moves only the running gutter hatch while its cell is mounted in the active notebook", async () => {
     fixture({ withOutput: false });
     const target = cell(105);
@@ -352,14 +380,16 @@ describe("large notebook cell viewport", () => {
     assert.ok(target.refs.runButton.isConnected);
   });
 
-  async function attachDocument() {
+  async function attachDocument(count = 180, lines = 1) {
     const doc = new NotebookDocument(null);
     await doc.initializeFromData({
-      cells: Array.from({ length: 180 }, (_, i) => ({
+      cells: Array.from({ length: count }, (_, i) => ({
         id: "cell-" + i,
         cell_type: "code",
         metadata: {},
-        source: "original " + i,
+        source: Array(lines)
+          .fill("original " + i)
+          .join("\n"),
         outputs: [],
         execution_count: null,
       })),
@@ -373,6 +403,118 @@ describe("large notebook cell viewport", () => {
     await item._sourceEditorSetupPromise;
     return doc;
   }
+
+  it("suspends queued cells and ignores stale geometry behind a retained tab", async (t) => {
+    await attachDocument();
+    await visit(2);
+    const root = item.getElement();
+    const port = view.cellsContainer;
+    const viewport = view.cellViewport;
+    const current = cell(2);
+    const distant = cell(150);
+    const editor = current.editor;
+    assert.ok(editor && distant.contentDeferred);
+    const position = port.scrollTop;
+    const mount = t.mock.method(distant, "materialize");
+    const retire = t.mock.method(current, "defer");
+    // Both decisions were made in a previous viewport. The same geometry
+    // may return before the browser delivers a fresh intersection.
+    viewport.incoming.add(distant);
+    viewport.outgoing.set(current, current.element.offsetHeight);
+    viewport.scrolled = false;
+    root.setAttribute("data-pane-layout-inactive", "");
+    const height = t.mock.getter(port, "clientHeight");
+    viewport.flush();
+    assert.equal(height.mock.callCount(), 0);
+    assert.equal(mount.mock.callCount(), 0);
+    assert.equal(retire.mock.callCount(), 0);
+    root.removeAttribute("data-pane-layout-inactive");
+    await frame();
+    await frame();
+    assert.ok(current.editor === editor && current.editorElement.isConnected);
+    assert.equal(mount.mock.callCount(), 0);
+    assert.equal(port.scrollTop, position);
+    await visit(150);
+    assert.ok(distant.editorElement.isConnected);
+  });
+
+  it("shows a distant preview before paint after a hidden scroll without mounting it in the background", async (t) => {
+    await attachDocument(540);
+    await visit(2);
+    const root = item.getElement();
+    const port = view.cellsContainer;
+    const distant = cell(452);
+    const preview = () => distant.element.querySelector(".cell-source-preview");
+    const top = Math.round(
+      port.scrollTop +
+        distant.element.getBoundingClientRect().top -
+        port.getBoundingClientRect().top -
+        24,
+    );
+    assert.ok(top > 0 && distant.contentDeferred);
+    assert.equal(preview().textContent, "");
+    root.setAttribute("data-pane-layout-inactive", "");
+    const read = t.mock.method(port, "getBoundingClientRect");
+    port.scrollTop = top;
+    await frame();
+    await frame();
+    assert.equal(read.mock.callCount(), 0);
+    assert.equal(preview().textContent, "");
+    assert.ok(distant.contentDeferred);
+    root.removeAttribute("data-pane-layout-inactive");
+    // The visibility observer runs at the microtask checkpoint. The next
+    // intersection is too late for the first paint of the restored tab.
+    await Promise.resolve();
+    assert.ok(preview()?.textContent.includes("original 452"));
+    assert.ok(distant.contentDeferred);
+    assert.equal(port.scrollTop, top);
+    await until(() => distant.editorElement?.isConnected);
+  });
+
+  it("remembers a nested scroll delivered behind another tab before retiring a cell", async () => {
+    lumine.config.set("jupyter-view.input.maxHeight", 100);
+    await attachDocument(180, 32);
+    await visit(2);
+    const root = item.getElement();
+    const current = cell(2);
+    const input = current.editorContainer;
+    await until(() => input.scrollHeight > input.clientHeight + 50);
+    input.scrollTop = 41;
+    root.setAttribute("data-pane-layout-inactive", "");
+    await frame();
+    await frame();
+    root.removeAttribute("data-pane-layout-inactive");
+    await Promise.resolve();
+    assert.equal(current.scrollOffsets?.input?.top, 41);
+    await visit(105);
+    await until(() => current.contentDeferred);
+    await visit(2);
+    assert.equal(current.editorContainer.scrollTop, 41);
+  });
+
+  it("keeps a hidden notebook out of navigation layout and publishes on same-size return", async (t) => {
+    await attachDocument();
+    await visit(2);
+    const root = item.getElement();
+    const port = view.cellsContainer;
+    const publish = t.mock.fn();
+    const subscription = item.observeNavigationHeaders(publish);
+    t.after(() => subscription.dispose());
+    await until(() => publish.mock.callCount() > 0);
+    const before = publish.mock.callCount();
+    const read = t.mock.method(port, "getBoundingClientRect");
+    item.emitter.emit("did-change-navigation");
+    root.setAttribute("data-pane-layout-inactive", "");
+    port.dispatchEvent(new Event("scroll"));
+    await frame();
+    await frame();
+    assert.equal(read.mock.callCount(), 0);
+    assert.equal(publish.mock.callCount(), before);
+    root.removeAttribute("data-pane-layout-inactive");
+    await until(() => publish.mock.callCount() > before);
+    assert.ok(read.mock.callCount() > 0);
+    assert.ok(publish.mock.calls.at(-1).arguments[1].instant);
+  });
 
   it("retains a fragment requested by an extension without keeping its DOM mounted", async () => {
     await attachDocument();

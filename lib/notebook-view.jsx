@@ -11,7 +11,7 @@ const CellViewport = require("./cells/cell-viewport");
 const notebookIcon = require("./presentation/notebook-icon");
 const notebookKernel = require("./execution/notebook-kernel");
 const PresentationFrames = require("./presentation/presentation-frames");
-const { hasCellDrag, inspectCellDrag, readCellDrag } = require("./cells/cell-drag");
+const { inspectCellDrag, readCellDrag } = require("./cells/cell-drag");
 const { getGrammarForLanguage, getNotebookLanguage } = require("./document/notebook-language");
 
 const CELL_TYPES = [
@@ -106,7 +106,7 @@ class NotebookView {
     this._observedContainer = null;
     this._scrollEndInset = 0;
     this._dragContainer = null;
-    this._dragWindow = null;
+    this._gesture = null;
     this.scrollCallbacks = new Set();
     this.selectionCallbacks = new Set();
     this._tooltips = new CompositeDisposable();
@@ -148,20 +148,12 @@ class NotebookView {
     // Track mouse button state to avoid mode switch during text selection
     // Also activate pane immediately on mousedown for responsive feel
     this.element.addEventListener("mousedown", (event) => {
-      if (event.button !== 0 && event.button !== 2) return;
+      if (this.destroyed || (event.button !== 0 && event.button !== 2)) return;
       this._mouseButtonDown = true;
+      this.watchGesture();
       this.activatePane();
     });
     this._inputDocument = this.element.ownerDocument;
-    this._inputDocument.addEventListener(
-      "mouseup",
-      (this._handleGlobalMouseUp = (event) => {
-        // A release can be consumed by a control outside the notebook.
-        // Releasing a second button must not end an ongoing selection.
-        if (!(event.buttons & 3)) this._mouseButtonDown = false;
-      }),
-      true,
-    );
 
     // The container only exists once the first render has run.
     this.readAfterUpdate();
@@ -179,8 +171,7 @@ class NotebookView {
     this.cancelEditorReveal();
     this.cellViewport.detach();
     this.pageScroller?.interrupt();
-    this.finishCellDrag();
-    this._mouseButtonDown = false;
+    this.endGesture();
   }
 
   didAttachToWindow() {
@@ -188,9 +179,8 @@ class NotebookView {
     const document = this.element.ownerDocument;
     if (!this.cellViewport.observer || document !== this._inputDocument) this.cellViewport.attach();
     if (document === this._inputDocument) return;
-    this._inputDocument.removeEventListener("mouseup", this._handleGlobalMouseUp, true);
+    this.endGesture();
     this._inputDocument = document;
-    document.addEventListener("mouseup", this._handleGlobalMouseUp, true);
     this.setupCellDragAndDrop();
   }
 
@@ -590,10 +580,7 @@ class NotebookView {
       this._dragContainer.removeEventListener("dragleave", this._dragLeaveHandler, true);
       this._dragContainer.removeEventListener("drop", this._dropHandler, true);
     }
-    this._dragWindow?.removeEventListener("dragend", this._dragEndHandler, true);
-    this._dragWindow?.removeEventListener("blur", this._dragWindowBlurHandler);
     this._dragContainer = container;
-    this._dragWindow = container.ownerDocument.defaultView;
 
     this._dragEnterHandler = (event) => {
       if (!this.claimCellDragEvent(event)) return;
@@ -644,22 +631,6 @@ class NotebookView {
       if (target && payload) this.performCellDrop(payload, target);
     };
 
-    this._dragEndHandler = (event) => {
-      if (
-        hasCellDrag(event.dataTransfer) ||
-        this.draggingCellIds.size > 0 ||
-        this._dropIndicatorCellId
-      ) {
-        this.finishCellDrag();
-      }
-    };
-    this._dragWindowBlurHandler = (event) => {
-      if (event.target !== this._dragWindow) return;
-      // A release in another application may never reach the document.
-      this._mouseButtonDown = false;
-      this.finishCellDrag();
-    };
-
     // The container owns this embedded interaction in capture phase. That
     // keeps the accepted cursor continuous over cell editors and gaps, and
     // prevents the document's unhandled-drop fallback from seeing it.
@@ -667,8 +638,6 @@ class NotebookView {
     container.addEventListener("dragover", this._dragOverHandler, true);
     container.addEventListener("dragleave", this._dragLeaveHandler, true);
     container.addEventListener("drop", this._dropHandler, true);
-    this._dragWindow.addEventListener("dragend", this._dragEndHandler, true);
-    this._dragWindow.addEventListener("blur", this._dragWindowBlurHandler);
   }
 
   claimCellDragEvent(event) {
@@ -776,19 +745,54 @@ class NotebookView {
     this._dropIndicatorElement = nextElement;
     this._dropIndicatorClass = nextClass;
     this._dropPointerY = nextElement ? event.clientY : null;
-    if (nextElement) this.watchCellDragPane();
+    if (nextElement) this.watchGesture();
   }
 
-  // Switching tabs need not move focus. Watch only the pane displaying
-  // this drag, so moving over another split does not cancel the source.
-  watchCellDragPane() {
+  // Only the notebook holding a press or participating in a cell drag needs
+  // window events. Switching tabs can hide it without blurring the window.
+  watchGesture() {
+    if (this._gesture || this.destroyed) return;
+    const owner = this.element.ownerDocument.defaultView;
+    const controller = new owner.AbortController();
+    const { signal } = controller;
+    const release = (event) => {
+      if (event.buttons & 3) return;
+      this._mouseButtonDown = false;
+      this.releaseIdleGesture();
+    };
+    const end = () => this.endGesture();
+    // Capture reaches controls that consume mouseup. A move without buttons
+    // also recovers a release outside the document, without ending native DnD.
+    owner.addEventListener("mouseup", release, { capture: true, signal });
+    owner.addEventListener("mousemove", release, { capture: true, passive: true, signal });
+    owner.addEventListener("dragend", end, { capture: true, signal });
+    owner.addEventListener(
+      "blur",
+      (event) => {
+        if (event.target === owner) end();
+      },
+      { signal },
+    );
     const { editor } = this.props;
-    if (!editor || this._dragPaneSubscription) return;
-    this._dragPaneSubscription = lumine.workspace
-      .paneForItem(editor)
-      ?.onDidChangeActiveItem((item) => {
-        if (item !== editor) this.finishCellDrag();
-      });
+    const pane = editor && lumine.workspace.paneForItem(editor);
+    const subscription = pane?.onDidChangeActiveItem((item) => {
+      if (item !== editor) end();
+    });
+    this._gesture = new Disposable(() => {
+      controller.abort();
+      subscription?.dispose();
+    });
+  }
+
+  endGesture() {
+    this._mouseButtonDown = false;
+    this.finishCellDrag();
+  }
+
+  releaseIdleGesture() {
+    if (this._mouseButtonDown || this.draggingCellIds.size || this._dropIndicatorElement) return;
+    this._gesture?.dispose();
+    this._gesture = null;
   }
 
   clearCellDropIndicator() {
@@ -803,10 +807,7 @@ class NotebookView {
     this._dropIndicatorElement = null;
     this._dropIndicatorClass = null;
     this._dropPointerY = null;
-    if (!this.draggingCellIds.size) {
-      this._dragPaneSubscription?.dispose();
-      this._dragPaneSubscription = null;
-    }
+    this.releaseIdleGesture();
   }
 
   cancelCellDragLeave() {
@@ -858,7 +859,7 @@ class NotebookView {
     this.finishCellDrag();
     this.draggingCellId = payload.primaryCellId;
     this.draggingCellIds = new Set(payload.cellIds);
-    this.watchCellDragPane();
+    this.watchGesture();
     for (const cellId of payload.cellIds) {
       this.getCellView(cellId)?.element?.classList.add("dragging");
     }
@@ -1485,16 +1486,10 @@ class NotebookView {
     }
 
     // Stop any drag lifecycle work before destroying its DOM.
-    this.finishCellDrag();
+    this.endGesture();
     this._autoScrollFrame.dispose();
 
     this.pageScroller?.dispose();
-
-    // Remove global mouse up listener
-    if (this._handleGlobalMouseUp) {
-      this._inputDocument.removeEventListener("mouseup", this._handleGlobalMouseUp, true);
-      this._handleGlobalMouseUp = null;
-    }
 
     // Remove cell drag listeners
     if (this._dragContainer && this._dragOverHandler) {
@@ -1503,16 +1498,11 @@ class NotebookView {
       this._dragContainer.removeEventListener("dragleave", this._dragLeaveHandler, true);
       this._dragContainer.removeEventListener("drop", this._dropHandler, true);
     }
-    this._dragWindow?.removeEventListener("dragend", this._dragEndHandler, true);
-    this._dragWindow?.removeEventListener("blur", this._dragWindowBlurHandler);
     this._dragContainer = null;
-    this._dragWindow = null;
     this._dragEnterHandler = null;
     this._dragOverHandler = null;
     this._dragLeaveHandler = null;
     this._dropHandler = null;
-    this._dragEndHandler = null;
-    this._dragWindowBlurHandler = null;
 
     this.scrollCallbacks.clear();
     this.selectionCallbacks.clear();

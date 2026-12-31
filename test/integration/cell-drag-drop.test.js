@@ -180,6 +180,53 @@ describe("notebook cell drag and drop", () => {
     assert.equal(view._mouseButtonDown, false);
   });
 
+  it("releases a lost selection press on movement without buttons", async () => {
+    const { editor } = await buildNotebook(["a"]);
+    const { view } = editor;
+    view.element.dispatchEvent(new MouseEvent("mousedown", { button: 0, buttons: 1 }));
+    window.dispatchEvent(new MouseEvent("mousemove", { buttons: 1 }));
+    assert.ok(view._mouseButtonDown);
+    window.dispatchEvent(new MouseEvent("mousemove", { buttons: 0 }));
+    assert.equal(view._mouseButtonDown, false);
+  });
+
+  it("ends a selection press on a tab change without a window blur", async (t) => {
+    const { editor } = await buildNotebook(["a", "b"]);
+    const { view } = editor;
+    const pane = lumine.workspace.getActivePane();
+    const other = lumine.workspace.buildTextEditor();
+    t.after(() => other.destroy());
+    pane.activateItem(editor, { activatePane: true });
+    view.element.dispatchEvent(new MouseEvent("mousedown", { button: 0, buttons: 1 }));
+    assert.ok(view._mouseButtonDown);
+    pane.activateItem(other);
+    assert.equal(view._mouseButtonDown, false);
+    pane.activateItem(editor);
+    document.dispatchEvent(new MouseEvent("mouseup", { buttons: 0, bubbles: true }));
+    assert.ok(!view._mouseButtonDown);
+  });
+
+  it("listens for releases only in the notebook holding a press", async (t) => {
+    const first = await buildNotebook(["a"]);
+    const second = await splitNotebook(first);
+    const left = first.editor.view;
+    const right = second.view;
+    const read = t.mock.fn(() => 0);
+    const release = () => {
+      const event = new MouseEvent("mouseup", { bubbles: true });
+      Object.defineProperty(event, "buttons", { get: read });
+      document.dispatchEvent(event);
+    };
+    release();
+    const baseline = read.mock.callCount();
+    left.element.dispatchEvent(new MouseEvent("mousedown", { button: 0, buttons: 1 }));
+    release();
+    assert.ok(!left._mouseButtonDown && !right._mouseButtonDown);
+    assert.equal(read.mock.callCount(), baseline * 2 + 1);
+    release();
+    assert.equal(read.mock.callCount(), baseline * 3 + 1);
+  });
+
   it("cleans up only the dragged cells and indicator when the window loses focus", async (t) => {
     const notebook = await buildNotebook(["a", "b", "c", "d"]);
     const { view } = notebook.editor;

@@ -12,6 +12,14 @@
   }
 }
 
+/* Resolve relative editor font sizes before the empty cell uses the
+   smaller font of its line number. */
+@property --jupyter-view-preview-font-size {
+  syntax: "<length>";
+  inherits: true;
+  initial-value: 13px;
+}
+
 /* All styles scoped under .jupyter-view */
 .jupyter-view {
   --jupyter-cell-border: color-mix(in srgb, var(--text-color) 30%, var(--app-background-color));
@@ -169,6 +177,7 @@
   /* Cells container */
   .jupyter-notebook-cells {
     --jupyter-cell-inset: calc(var(--ui-spacing) / 2);
+    --jupyter-view-preview-font-size: var(--editor-font-size, 1em);
     flex: 1;
     overflow-y: auto;
     padding: var(--jupyter-cell-inset);
@@ -275,35 +284,25 @@
     border-left-color: rgb(from var(--text-color-warning) r g b / 0.65);
   }
 
-  /* A distant plain input has no visible text yet. Keep its full-width
-     shell for scrolling and hit tests, but size the two height estimates
-     independently of the pane width. The taller one sets the row height. */
+  /* The empty shell reserves one gutter line. The input keeps its own
+     editor metrics and can make the row taller. Neither needs a second
+     column to lay out when a pane changes width. */
   .jupyter-cell[data-deferred-preview] {
-    display: flow-root;
-
-    &::before,
-    > .cell-source-preview {
-      display: block;
-      float: inline-start;
-      inline-size: 0;
-    }
+    display: block;
+    box-sizing: content-box;
+    font-family: var(--ui-font-family);
+    font-size: 0.75em;
+    min-block-size: calc(1lh + 2 * var(--jupyter-cell-padding));
 
     > .cell-source-preview.cell-input {
+      display: block;
+      inline-size: 0;
       padding-inline: 0;
+      font-size: var(--jupyter-view-preview-font-size);
     }
   }
 
   /* Cell gutter (execution count and type indicator) */
-  .jupyter-cell[data-deferred-preview]::before {
-    /* A very low input maxHeight can make the number the taller column. */
-    content: "";
-    box-sizing: content-box;
-    height: 1lh;
-    padding-block: var(--jupyter-cell-padding);
-    font-family: var(--ui-font-family);
-    font-size: 0.75em;
-  }
-
   .cell-gutter {
     position: relative;
     /* Clip the running-hatch ::before (which overhangs by one tile) and

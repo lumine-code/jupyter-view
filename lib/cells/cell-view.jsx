@@ -348,9 +348,14 @@ class CellView {
     if (source.length >= 32 * 1024 * 1024 || source.lineCount >= 300000)
       return { height: (max || 400) + "px" };
 
-    // Match the inherited font metrics, including fractional line heights.
-    const natural = "max(1.5em, " + source.lineCount + "lh)";
-    return max > 0 ? { height: max + "px", maxHeight: natural } : { height: natural };
+    // Keep the length expression stable. An incremental inline height
+    // change in Chromium can resolve lh against the parent's gutter font.
+    const natural = "max(1.5em, var(--jupyter-preview-lines) * 1lh)";
+    return {
+      "--jupyter-preview-lines": source.lineCount,
+      height: max > 0 ? max + "px" : natural,
+      maxHeight: max > 0 ? natural : "",
+    };
   }
 
   renderActions() {

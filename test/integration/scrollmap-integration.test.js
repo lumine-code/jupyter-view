@@ -23,6 +23,36 @@ describe("notebook scrollmap linter severities", () => {
 });
 
 describe("notebook scrollmap document geometry", () => {
+  it("skips a queued measurement and marker writes while another tab covers the notebook", async (t) => {
+    let hidden = false;
+    const insertScrollmap = t.mock.fn(() => false);
+    const setItems = t.mock.fn();
+    const map = Object.assign(Object.create(NotebookScrollmap.prototype), {
+      editor: {
+        isPaneInactive: () => hidden,
+        view: { pageScroller: { active: true, finished: new Promise(() => {}) } },
+      },
+      Simplemap: class {},
+      scrollmap: { setItems },
+      insertScrollmap,
+      frame: null,
+    });
+    map.scheduleUpdate();
+    hidden = true;
+    await globalThis.waitForFrames(() => map.frame === null);
+    assert.equal(insertScrollmap.mock.callCount(), 0);
+    const header = { cellIndex: 0 };
+    map.roots = [header];
+    map.projection = { items: [], markerFor: new WeakMap([[header, {}]]) };
+    map.updateVisibleMarkers([{ path: [0] }]);
+    assert.equal(setItems.mock.callCount(), 0);
+    map.scheduleUpdate();
+    assert.equal(map.frame, null);
+    hidden = false;
+    map.scheduleUpdate();
+    await globalThis.waitForFrames(() => insertScrollmap.mock.callCount() === 1);
+  });
+
   it("reuses projected headings while scrolling and remeasures only after the current motion", async (t) => {
     const positions = [50, 100];
     const cells = positions.map((_, index) => ({ id: index }));
