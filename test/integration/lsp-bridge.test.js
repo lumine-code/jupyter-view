@@ -377,6 +377,75 @@ describe("the language-server bridge", () => {
     assert.equal(calls.length, 5);
   });
 
+  it("batches passive cell arrivals but prioritizes activation, edits, removal and save", async (t) => {
+    const cells = Array.from({ length: 10 }, (_, i) => ({
+      id: String(i),
+      type: "code",
+      source: "value " + i,
+    }));
+    const document = fakeDocument({ filePath: "cells.ipynb", cells });
+    const host = fakeHost(t, [document]);
+    const ide = fakeIde();
+    const events = new Emitter();
+    t.after(() => events.dispose());
+    const incoming = new Set(cells);
+    const editors = new Map();
+    const notebook = {
+      view: { cellViewport: { incoming } },
+      getActiveCell: () => cells[0],
+      getCellEditorById: (id) => editors.get(id),
+      onDidChangeCellEditors: (fn) => events.on("editors", fn),
+      onDidChangeActiveTextEditors: (fn) => events.on("active", fn),
+    };
+    const arrive = (index) => {
+      const { id } = cells[index];
+      const editor = { getGrammar: () => ({ scopeName: "source.python" }) };
+      editors.set(id, editor);
+      incoming.delete(cells[index]);
+      events.emit("editors", { cellId: id, editor });
+    };
+    host.getNotebookEditors = () => [notebook];
+    arrive(0);
+    manager = new LspBridgeManager(ide, host);
+    const bridge = ide.opened[0];
+    arrive(1);
+    await flushFrame();
+    arrive(2);
+    await flushFrame();
+    assert.equal(bridge.updates.length, 0, "no full projection per incoming editor");
+    events.emit("active");
+    await flushFrame();
+    assert.equal(bridge.updates.length, 1);
+    assert.ok(bridge.updates[0][2].editors[0] === editors.get("2"), "included the latest editor");
+    arrive(3);
+    cells[3].source = "new source";
+    document.emitter.emit("did-change", {
+      affectsSource: true,
+      reason: "cell-source",
+      cellIds: ["3"],
+    });
+    await flushFrame();
+    assert.equal(bridge.updates[1][3].text, "new source");
+    arrive(4);
+    editors.delete("1");
+    events.emit("editors", { cellId: "1", editor: null });
+    await flushFrame();
+    assert.deepEqual(bridge.updates[2][1].editors, []);
+    arrive(5);
+    document.emitter.emit("did-save");
+    assert.equal(bridge.saves, 1);
+    assert.ok(bridge.updates[3][5].editors[0] === editors.get("5"), "saved the pending list");
+    await flushFrame();
+    assert.equal(bridge.updates.length, 4);
+    arrive(6);
+    await globalThis.waitForFrames(() => bridge.updates.length === 5);
+    assert.ok(incoming.size > 0, "a long burst cannot postpone synchronization indefinitely");
+    arrive(7);
+    incoming.clear();
+    await flushFrame();
+    assert.equal(bridge.updates.length, 6);
+  });
+
   it("releases closed cells and splits without waiting for another edit", async (t) => {
     const cell = { id: "c", type: "code", source: "value" };
     const document = fakeDocument({ filePath: "cells.ipynb", cells: [cell] });

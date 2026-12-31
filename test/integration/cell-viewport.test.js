@@ -229,6 +229,160 @@ describe("large notebook cell viewport", () => {
     assert.ok(row.textContent.includes("latest = 461"));
   });
 
+  it("observes a bounded band and follows jumps, resizes and a return to a small notebook", async (t) => {
+    const active = new Set();
+    let peak = 0;
+    const proto = IntersectionObserver.prototype;
+    const { observe, unobserve, disconnect } = proto;
+    t.mock.method(proto, "observe", function (element) {
+      if (this.root?.classList.contains("jupyter-notebook-cells")) active.add(element);
+      peak = Math.max(peak, active.size);
+      return observe.call(this, element);
+    });
+    t.mock.method(proto, "unobserve", function (element) {
+      if (this.root?.classList.contains("jupyter-notebook-cells")) active.delete(element);
+      return unobserve.call(this, element);
+    });
+    t.mock.method(proto, "disconnect", function () {
+      if (this.root?.classList.contains("jupyter-notebook-cells")) active.clear();
+      return disconnect.call(this);
+    });
+    fixture({ count: 740, withOutput: false });
+    const original = cell(2);
+    for (const index of [2, 650, 400, 37, 180, 732, 2]) {
+      await visit(index);
+      assert.ok(active.has(cell(index).element), "the destination stays observed");
+      assert.ok(active.size < 60, "observed " + active.size + " rows");
+    }
+    assert.ok(peak < 80, "observed " + peak + " rows during initial attachment or a jump");
+    assert.ok(cell(2) === original, "preserved the keyed view");
+    const port = view.cellsContainer;
+    port.style.height = "1600px";
+    await until(() => cell(16).editorElement?.isConnected);
+    port.style.height = "260px";
+    await until(() => cell(16).contentDeferred);
+    await view.update({ cells: view.props.cells.slice(0, 120) });
+    await visit(105);
+    assert.ok(cell(105).editorElement?.isConnected);
+    await view.destroy();
+    view = null;
+    assert.equal(active.size, 0);
+  });
+
+  it("ignores an old exit delivered after a fast reversal into a preview", async (t) => {
+    const NativeObserver = window.IntersectionObserver;
+    let deliver;
+    t.mock.method(window, "IntersectionObserver", function (callback, options) {
+      if (options?.root?.classList.contains("jupyter-notebook-cells")) deliver = callback;
+      return new NativeObserver(callback, options);
+    });
+    fixture({ count: 620, withOutput: false });
+    await visit(2);
+    const port = view.cellsContainer;
+    const row = cell(380).element;
+    const obsolete = {
+      target: row,
+      isIntersecting: false,
+      boundingClientRect: row.getBoundingClientRect(),
+    };
+    port.scrollTop += row.getBoundingClientRect().top - port.getBoundingClientRect().top - 20;
+    port.dispatchEvent(new Event("scroll"));
+    assert.ok(row.textContent.includes("print(380)"), "the thumb jump populated the preview");
+    deliver([obsolete]);
+    assert.ok(row.textContent.includes("print(380)"), "kept the preview visible");
+    await until(() => cell(380).editorElement?.isConnected);
+  });
+
+  it("keeps the active editor, focus and line spacing across layout groups and threshold changes", async () => {
+    fixture({ count: 511, withOutput: false });
+    const port = view.cellsContainer;
+    await visit(63);
+    view.setActiveCellIndex(63);
+    view.enterEditMode({ reveal: false });
+    const before = cell(63);
+    const editor = before.editor;
+    const initial = editor.getText();
+    editor.insertText("keep");
+    const range = [
+      [0, 0],
+      [0, 4],
+    ];
+    editor.setSelectedBufferRange(range, { reversed: true, autoscroll: false });
+    const focused = document.activeElement;
+    assert.ok(before.editorElement.contains(focused), "entered edit mode");
+    const check = () => {
+      assert.ok(document.activeElement === focused, "kept the input focused");
+      assert.ok(cell(63) === before && before.editor === editor, "preserved the active fragment");
+      assert.deepEqual(editor.getSelectedBufferRange().serialize(), range);
+      assert.ok(editor.getLastSelection().isReversed());
+      assert.ok(port.children[view.props.activeCellIndex] === before.element, "flat DOM order");
+      assert.ok(port.lastElementChild === view.refs.scrollTail, "the scroll reserve stays last");
+    };
+    const cells = [...view.props.cells];
+    const gap = () =>
+      port.children[64].getBoundingClientRect().top -
+      port.children[63].getBoundingClientRect().bottom;
+    const spacing = gap();
+    const extra = Array.from({ length: 10 }, (_, index) => ({
+      ...cells[100],
+      id: "more-" + index,
+    }));
+    await view.update({ cells: [...cells, ...extra] });
+    await frame();
+    check();
+    assert.ok(before.element.assignedSlot, "the large notebook isolates layout by group");
+    assert.equal(gap(), spacing);
+    const moved = [...cells, ...extra];
+    moved.splice(64, 0, ...moved.splice(63, 1));
+    const previousSlot = before.element.assignedSlot;
+    await view.update({ cells: moved, activeCellIndex: 64 });
+    await frame();
+    check();
+    assert.ok(before.element.assignedSlot !== previousSlot, "crossed a layout boundary");
+    assert.equal(gap(), spacing);
+    assert.ok(port.children[63].offsetTop < port.children[64].offsetTop);
+    await view.update({ cells, activeCellIndex: 63 });
+    await frame();
+    check();
+    assert.equal(gap(), spacing);
+    editor.undo();
+    assert.equal(editor.getText(), initial);
+  });
+
+  it("keeps backward Markdown selections and hit targets intact across a group boundary", async (t) => {
+    const cells = Array.from({ length: 520 }, (_, i) => ({
+      id: "cell-" + i,
+      type: "markdown",
+      source: "### Entry " + i + "\nContent of cell " + i,
+      outputs: [],
+    }));
+    view = new NotebookView({ cells: cells.slice(0, 511), activeCellIndex: 0, editor: null });
+    attach(view.element);
+    const port = view.cellsContainer;
+    const selection = document.getSelection();
+    t.after(() => selection.removeAllRanges());
+    const sample = async () => {
+      const a = cell(63);
+      const b = cell(64);
+      port.scrollTop +=
+        a.element.getBoundingClientRect().top - port.getBoundingClientRect().top - 12;
+      await until(() => !a.contentDeferred && !b.contentDeferred);
+      const first = a.element.querySelector(".markdown-rendered p").firstChild;
+      const second = b.element.querySelector(".markdown-rendered p").firstChild;
+      const box = second.parentElement.getBoundingClientRect();
+      assert.ok(b.element.contains(document.elementFromPoint(box.left + 5, box.top + 5)));
+      selection.setBaseAndExtent(second, second.length, first, 0);
+      assert.ok(selection.anchorNode === second && selection.focusNode === first);
+      const text = selection.toString();
+      selection.removeAllRanges();
+      assert.ok(text.includes(first.data) && text.includes(second.data));
+      return text;
+    };
+    const original = await sample();
+    await view.update({ cells });
+    assert.equal(await sample(), original);
+  });
+
   it("preserves gutter height, running prompts, outputs and cell order outside the viewport", async () => {
     fixture({ count: 512, withOutput: false });
     await visit(2);
@@ -404,6 +558,133 @@ describe("large notebook cell viewport", () => {
     return doc;
   }
 
+  for (const drag of [false, true]) {
+    it(`starts a text ${drag ? "drag" : "click"} on the pressed preview before scrolling settles`, async () => {
+      await attachDocument(540, 3);
+      await visit(2);
+      const port = view.cellsContainer;
+      const target = cell(462);
+      port.scrollTop +=
+        target.element.getBoundingClientRect().top - port.getBoundingClientRect().top - 35;
+      port.dispatchEvent(new Event("scroll"));
+      assert.ok(target.contentDeferred && view.cellViewport.scrolling);
+      const preview = target.element.querySelector(".cell-source-preview");
+      const rect = preview.getBoundingClientRect();
+      const press = {
+        clientX: rect.left + parseFloat(getComputedStyle(preview).paddingLeft) + 20,
+        clientY: rect.top + parseFloat(getComputedStyle(preview).paddingTop) + 6,
+        bubbles: true,
+        cancelable: true,
+        button: 0,
+        buttons: 1,
+        detail: 1,
+      };
+      const top = port.scrollTop;
+      preview.dispatchEvent(new MouseEvent("mousedown", press));
+      const release = drag
+        ? { ...press, clientX: press.clientX + 30, clientY: press.clientY + 22 }
+        : press;
+      if (drag) window.dispatchEvent(new MouseEvent("mousemove", release));
+      window.dispatchEvent(new MouseEvent("mouseup", { ...release, buttons: 0 }));
+      assert.equal(item.activeCellIndex, 462);
+      assert.equal(view.getMode(), "edit");
+      assert.ok(
+        target.editorElement.contains(document.activeElement),
+        "the editor owns this press",
+      );
+      const component = target.editorElement.getComponent();
+      const start = component.screenPositionForMouseEvent(press);
+      const end = component.screenPositionForMouseEvent(release);
+      assert.equal(start.row, 0);
+      assert.ok(start.column < 12, "pressed inside the first line");
+      assert.equal(!start.isEqual(end), drag);
+      const editor = target.editor;
+      const selection = [start.toArray(), end.toArray()];
+      assert.deepEqual(editor.getSelectedScreenRange().serialize(), selection);
+      const original = editor.getText();
+      const a = editor
+        .getBuffer()
+        .characterIndexForPosition(editor.bufferPositionForScreenPosition(start));
+      const b = editor
+        .getBuffer()
+        .characterIndexForPosition(editor.bufferPositionForScreenPosition(end));
+      await editor.insertText("z");
+      assert.equal(editor.getText(), original.slice(0, a) + "z" + original.slice(b));
+      editor.undo();
+      assert.equal(editor.getText(), original);
+      assert.deepEqual(editor.getSelectedScreenRange().serialize(), selection);
+      await frame();
+      assert.equal(port.scrollTop, top);
+    });
+  }
+
+  it("keeps live cells and defers hover work between short wheel pulses", async (t) => {
+    fixture({ withOutput: false });
+    await visit(2);
+    const viewport = view.cellViewport;
+    await until(() => !viewport.incoming.size && !viewport.outgoing.size);
+    const current = cell(2);
+    const incoming = cell(110);
+    const retire = t.mock.method(current, "defer", () => {});
+    const mount = t.mock.method(incoming, "materialize", () => {});
+    const scroller = view.pageScroller;
+    let active = false;
+    t.mock.getter(scroller, "active", () => active);
+    let time = performance.now();
+    t.mock.method(window.performance, "now", () => time);
+    viewport.outgoing.set(current, current.element.offsetHeight);
+    viewport.incoming.add(incoming);
+
+    // Precision devices can finish each pulse before the next frame.
+    // A stationary pointer then receives mouseover as the document moves.
+    for (let i = 0; i < 4; i++) {
+      view.handleScroll();
+      viewport.flush();
+      time += 20;
+      view.handleCellHover({ target: incoming.element, isTrusted: true });
+      viewport.flush();
+    }
+    active = true;
+    time += 500;
+    viewport.flush();
+    assert.equal(retire.mock.callCount(), 0);
+    assert.equal(mount.mock.callCount(), 0);
+    assert.ok(viewport.frame.pending, "the viewport will resume when motion ends");
+    active = false;
+    viewport.flush();
+    assert.equal(retire.mock.callCount(), 1);
+    assert.equal(mount.mock.callCount(), 1);
+    assert.equal(mount.mock.calls[0].arguments[0].fromViewport, true);
+    view.handleCellHover({ target: incoming.element, isTrusted: true });
+    assert.equal(mount.mock.callCount(), 2);
+  });
+
+  it("stops a viewport batch when a fragment callback closes or reattaches the view", async (t) => {
+    fixture({ withOutput: false });
+    await visit(2);
+    const viewport = view.cellViewport;
+    await until(() => !viewport.incoming.size && !viewport.outgoing.size);
+    const second = cell(110);
+    const later = cell(111);
+    const mount = t.mock.method(later, "materialize", () => {});
+    t.mock.method(window.performance, "now", () => 10000);
+    t.mock.method(cell(2), "defer", () => viewport.detach());
+    viewport.outgoing.set(cell(2), 80);
+    viewport.flush();
+    assert.equal(viewport.frame.pending, false);
+    viewport.attach();
+    t.mock.method(second, "materialize", () => {
+      viewport.attach();
+      viewport.incoming.add(later);
+      viewport.schedule();
+    });
+    viewport.incoming.add(second);
+    viewport.flush();
+    assert.equal(mount.mock.callCount(), 0, "the previous batch cannot consume new work");
+    viewport.flush();
+    assert.equal(mount.mock.callCount(), 1);
+  });
+
   it("suspends queued cells and ignores stale geometry behind a retained tab", async (t) => {
     await attachDocument();
     await visit(2);
@@ -421,7 +702,7 @@ describe("large notebook cell viewport", () => {
     // may return before the browser delivers a fresh intersection.
     viewport.incoming.add(distant);
     viewport.outgoing.set(current, current.element.offsetHeight);
-    viewport.scrolled = false;
+    assert.ok(!viewport.scrolling);
     root.setAttribute("data-pane-layout-inactive", "");
     const height = t.mock.getter(port, "clientHeight");
     viewport.flush();
@@ -641,10 +922,13 @@ describe("large notebook cell viewport", () => {
       { autoscroll: false },
     );
     const run = target.refs.runButton;
-    run.parentElement.style.display = "flex";
+    run.parentElement.style.visibility = "visible";
     run.focus({ preventScroll: true });
+    run.parentElement.style.removeProperty("visibility");
     await visit(60);
     assert.ok(run.isConnected);
+    assert.ok(document.activeElement === run, "keyboard focus stayed on the action");
+    assert.equal(getComputedStyle(run).visibility, "visible");
     run.blur();
     await until(() => target.contentDeferred);
     assert.equal(run.isConnected, false);
@@ -682,9 +966,9 @@ describe("large notebook cell viewport", () => {
     const target = cell(2);
     const editor = target.editor;
     const run = target.refs.runButton;
-    run.parentElement.style.display = "flex";
+    run.parentElement.style.visibility = "visible";
     run.focus({ preventScroll: true });
-    assert.equal(document.activeElement, run);
+    assert.ok(document.activeElement === run, "focused the cell action");
     await visit(105);
     assert.equal(target.editor, editor);
     assert.ok(run.isConnected);

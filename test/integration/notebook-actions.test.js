@@ -26,7 +26,7 @@ describe("notebook action icons", () => {
     host.className = "jupyter-view";
     host.appendChild(view.element);
     globalThis.attachToDOM(host);
-    host.querySelector(".cell-actions").style.display = "flex";
+    host.querySelector(".cell-actions").style.visibility = "visible";
   });
 
   afterEach(() => {

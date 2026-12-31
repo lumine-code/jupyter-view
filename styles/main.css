@@ -288,6 +288,8 @@
      editor metrics and can make the row taller. Neither needs a second
      column to lay out when a pane changes width. */
   .jupyter-cell[data-deferred-preview] {
+    /* A distant placeholder has no absolutely positioned action buttons. */
+    position: static;
     display: block;
     box-sizing: content-box;
     font-family: var(--ui-font-family);
@@ -304,11 +306,7 @@
 
   /* Cell gutter (execution count and type indicator) */
   .cell-gutter {
-    position: relative;
-    /* Clip the running-hatch ::before (which overhangs by one tile) and
-       isolate so its z-index: -1 stays above this gutter's own background. */
     overflow: clip;
-    isolation: isolate;
     width: var(--jupyter-gutter-width);
     flex-shrink: 0;
     padding: var(--jupyter-cell-padding);
@@ -361,6 +359,13 @@
       &:empty {
         display: none;
       }
+    }
+
+    /* Only the running hatch needs a containing block and a stacking
+       context for the stripe behind its label. */
+    &.running {
+      position: relative;
+      isolation: isolate;
     }
 
     &.running::before {
@@ -686,20 +691,23 @@
     /* ANSI output is rendered by the shared jupyter.output service. */
   }
 
-  /* Cell actions (appear on hover) */
+  /* Keep the actions out of keyboard navigation until shown. Toggling
+     display would lay out the notebook each time a cell passes the pointer. */
   .cell-actions {
     position: absolute;
     top: 4px;
     right: 4px;
-    display: none;
+    display: flex;
+    visibility: hidden;
     gap: 2px;
   }
 
   .jupyter-cell {
     position: relative;
 
-    &:hover .cell-actions {
-      display: flex;
+    &:hover .cell-actions,
+    .cell-actions:focus-within {
+      visibility: visible;
     }
   }
 

@@ -21,6 +21,7 @@ const CELL_TYPES = [
 ];
 const DEFERRED_CELL_THRESHOLD = 80;
 const DEFERRED_PREVIEW_THRESHOLD = 512;
+const CELL_GROUP_SIZE = 64;
 const KERNEL_BUTTONS = [
   ["interrupt", "Interrupt Kernel"],
   ["restart", "Restart Kernel"],
@@ -115,6 +116,7 @@ class NotebookView {
     this.availableKernelActions = this.readKernelActions();
 
     etch.initialize(this);
+    this.updateCellGroups();
     this._kernelSubscription = notebookKernel.onDidChange(this.refreshKernelActions);
     this._heightSubscription = CellView.observeHeightChanges(() => {
       if (this.destroyed) return;
@@ -152,6 +154,7 @@ class NotebookView {
       this._mouseButtonDown = true;
       this.watchGesture();
       this.activatePane();
+      this.pressPreview(event);
     });
     this._inputDocument = this.element.ownerDocument;
 
@@ -385,6 +388,7 @@ class NotebookView {
     return {
       cell,
       index,
+      layoutSlot: this.deferPreviews ? "rows-" + Math.floor(index / CELL_GROUP_SIZE) : undefined,
       active: index === activeCellIndex,
       selected: this.showSelection && this.selectedCells.has(index),
       mode: this.mode,
@@ -479,15 +483,75 @@ class NotebookView {
     return this.props.cells?.length >= DEFERRED_PREVIEW_THRESHOLD;
   }
 
+  // Isolate layout and hit testing in long notebooks. Slots keep the cell
+  // elements in one keyed list: moving across a boundary preserves the live
+  // editor, focus, selection and undo history. The unnamed slot leaves the
+  // scroll reserve outside the groups and takes all cells after a shrink.
+  updateCellGroups() {
+    const port = this.cellsContainer;
+    const count = this.deferPreviews ? Math.ceil(this.props.cells.length / CELL_GROUP_SIZE) : 0;
+    if (!port || (!count && !port.shadowRoot)) return;
+    const root = port.shadowRoot ?? port.attachShadow({ mode: "open" });
+    const doc = port.ownerDocument;
+    if (!root.lastElementChild) root.appendChild(doc.createElement("slot"));
+    while (root.childElementCount <= count) {
+      const slot = doc.createElement("slot");
+      slot.name = "rows-" + (root.childElementCount - 1);
+      slot.style.display = "block";
+      slot.style.contain = "layout";
+      root.insertBefore(slot, root.lastElementChild);
+    }
+    while (root.childElementCount > count + 1)
+      root.lastElementChild.previousElementSibling.remove();
+  }
+
   // A scrollbar jump can put the pointer over a new cell before the viewport
   // observer runs. Make the hover actions available during that same event.
   handleCellHover = (event) => {
-    if (!this.cellViewport.cells.size || (event.isTrusted && this.pageScroller?.active)) return;
+    if (!this.cellViewport.cells.size || (event.isTrusted && this.cellViewport.scrolling)) return;
     this.cellViewport.cells.get(event.target.closest?.(".jupyter-cell"))?.materialize();
   };
 
+  // The press can arrive while a wheel burst still shows a plain preview.
+  // Chromium keeps that target for mousedown even if pointerdown replaced
+  // it. Hand the original coordinates and drag to the newly mounted editor.
+  pressPreview(event) {
+    if (
+      this.destroyed ||
+      event.button !== 0 ||
+      event.defaultPrevented ||
+      event.ctrlKey ||
+      event.metaKey ||
+      event.shiftKey ||
+      !event.target.closest?.(".cell-source-preview")
+    )
+      return;
+    const cell = this.cellViewport.cells.get(event.target.closest(".jupyter-cell"));
+    if (!cell?.contentDeferred || !cell.showsEditor) return;
+    event.preventDefault();
+    const { ownerDocument } = cell.element;
+    const current = () =>
+      !this.destroyed &&
+      cell.element.isConnected &&
+      cell.element.ownerDocument === ownerDocument &&
+      this.getCellView(cell.props.cell.id) === cell &&
+      !this.cellViewport.inactive();
+    this.pageScroller?.interrupt();
+    if (!current()) return;
+    cell.materialize();
+    const element = cell.editorElement;
+    if (!current() || !element?.isConnected) return;
+    element.getComponent().didMouseDownOnContent(event);
+    if (!current() || cell.editorElement !== element) return;
+    cell.props.onFocus?.();
+    if (!current() || cell.editorElement !== element) return;
+    this.clearSelection();
+    if (!current() || cell.editorElement !== element || !cell.props.active) return;
+    this.enterEditMode({ reveal: false });
+  }
+
   handleScroll = () => {
-    this.cellViewport.scrolled = true;
+    this.cellViewport.didScroll();
     if (this._dropPointerY !== null && !this._autoScrollFrame.pending)
       this.updateCellDropIndicator({ clientY: this._dropPointerY });
     for (const callback of this.scrollCallbacks) {
@@ -498,6 +562,7 @@ class NotebookView {
   // Tooltips and the container listeners attach to elements the diff keeps, so
   // each is registered once for the element it is on.
   writeAfterUpdate() {
+    this.updateCellGroups();
     if (this.showSelection) this.updateSelectionStyles();
   }
 

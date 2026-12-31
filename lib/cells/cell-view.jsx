@@ -421,6 +421,7 @@ class CellView {
   render() {
     const cell = this.props.cell;
     const attributes = { "data-cell-id": cell.id };
+    if (this.props.layoutSlot) attributes.slot = this.props.layoutSlot;
     // Only height placeholders can skip scrollbar discovery. Rendered
     // Markdown can already scroll. Omitting the attribute on materialization
     // makes the manager scan the new editor and output subtree.

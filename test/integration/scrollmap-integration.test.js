@@ -112,6 +112,37 @@ describe("notebook scrollmap document geometry", () => {
     for (const view of views) assert.equal(view.element.getBoundingClientRect.mock.callCount(), 2);
   });
 
+  it("updates classes between precision pulses and reads geometry once at rest", async (t) => {
+    const motion = Promise.withResolvers();
+    const header = { level: 2, visibility: 1, children: [] };
+    const marker = { prc: 25 };
+    const update = t.mock.fn();
+    const publish = t.mock.fn();
+    const map = Object.assign(Object.create(NotebookScrollmap.prototype), {
+      editor: {
+        view: {
+          pageScroller: { active: false },
+          cellViewport: { whenScrollEnds: () => motion.promise },
+        },
+      },
+      scrollmap: { setItems: publish },
+      frame: null,
+      roots: [header],
+      projection: { items: [marker], markerFor: new WeakMap([[header, marker]]) },
+      update,
+    });
+    for (let i = 0; i < 4; i++) {
+      header.visibility = i % 2;
+      assert.ok(map.updateVisibleMarkers([{ path: [0] }]));
+      assert.equal(marker.cls, i % 2 ? "marker-jupyter-h2 visible" : "marker-jupyter-h2");
+    }
+    assert.equal(publish.mock.callCount(), 4);
+    assert.equal(update.mock.callCount(), 0);
+    motion.resolve();
+    await globalThis.waitForFrames(() => update.mock.callCount() > 0);
+    assert.equal(update.mock.callCount(), 1);
+  });
+
   it("does not project a deferred diagnostic from a detached retained editor", () => {
     const map = Object.create(NotebookScrollmap.prototype);
     const container = {

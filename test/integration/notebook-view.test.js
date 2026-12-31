@@ -531,14 +531,52 @@ describe("notebook view", () => {
       view.setActiveCellIndex(96);
       const next = view.getCellView("96").refs.clearButton;
       assert.equal(next.getAttribute("aria-label"), "Clear Output");
-      next.parentElement.style.display = "flex";
+      next.parentElement.style.visibility = "visible";
       const top = view.cellsContainer.scrollTop;
       next.focus({ preventScroll: true });
-      assert.equal(owner.activeElement, next);
+      assert.ok(owner.activeElement === next, "focused the action in its current window");
       assert.equal(view.cellsContainer.scrollTop, top);
       next.click();
       assert.deepEqual(globalThis.callArgs(clearOutputAt), [[91], [96]]);
       assert.equal(target.refs.clearButton, clear);
+    } finally {
+      view.destroy();
+      view = null;
+      await lumine.workspace.discardEditorWindows();
+    }
+  });
+
+  it("keeps grouped previews interactive on a jump in an adopted window", async (t) => {
+    globalThis.attachToDOM(lumine.workspace.getElement());
+    const setActiveCell = t.mock.fn((index) => view.setActiveCellIndex(index));
+    view = mount(
+      Array.from({ length: 620 }, (_, i) => cell(String(i))),
+      {
+        editor: { setActiveCell },
+      },
+    );
+    const port = view.cellsContainer;
+    port.style.cssText = "position:relative;flex:none;width:460px;height:220px;overflow:auto";
+    const item = { element: view.element, getTitle: () => "Notebook cells" };
+    await lumine.workspace.open(item);
+    const extra = await lumine.workspace.detachItem(item);
+    try {
+      const owner = extra.getDocument();
+      const row = view.getCellView("512");
+      assert.ok(row.element.assignedSlot?.ownerDocument === owner, "the slots follow the view");
+      assert.ok(port.clientHeight > 0 && row.contentDeferred);
+      port.scrollTop +=
+        row.element.getBoundingClientRect().top - port.getBoundingClientRect().top - 40;
+      port.dispatchEvent(new owner.defaultView.Event("scroll"));
+      assert.ok(view.cellViewport.scrolling, "the click lands before the quiet period");
+      const preview = row.element.querySelector(".cell-source-preview");
+      assert.ok(preview?.textContent.includes("# 512"));
+      const top = port.scrollTop;
+      preview.dispatchEvent(new owner.defaultView.MouseEvent("click", { bubbles: true }));
+      assert.equal(setActiveCell.mock.calls[0].arguments[0], 512);
+      assert.ok(row.editorElement?.ownerDocument === owner && row.editorElement.isConnected);
+      assert.ok(row.editorElement.contains(owner.activeElement), "the cell receives focus");
+      assert.equal(port.scrollTop, top);
     } finally {
       view.destroy();
       view = null;
