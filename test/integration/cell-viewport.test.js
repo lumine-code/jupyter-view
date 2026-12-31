@@ -259,6 +259,39 @@ describe("large notebook cell viewport", () => {
     assert.equal(target.editor, null);
   });
 
+  it("moves only the running gutter hatch while its cell is mounted in the active notebook", async () => {
+    fixture({ withOutput: false });
+    const target = cell(105);
+    const row = target.element;
+    const host = row.closest(".jupyter-view");
+    host.style.setProperty("--text-color-warning", "#ed8f22");
+    const motion = matchMedia("(prefers-reduced-motion: reduce)").matches
+      ? "none"
+      : "jupyter-gutter-hatch-march";
+    const check = (expected) => {
+      const gutter = row.querySelector(".cell-gutter");
+      const hatch = getComputedStyle(gutter, "::before");
+      assert.equal(row.querySelector(".execution-count").textContent, "[*]");
+      assert.equal(getComputedStyle(row).animationName, "none");
+      assert.notEqual(hatch.backgroundImage, "none");
+      assert.equal(hatch.animationName, expected);
+    };
+
+    target.props.cell.status = "running";
+    view.updateCells([target.props.cell.id], { sync: true });
+    assert.ok(target.contentDeferred);
+    check("none");
+    await visit(105);
+    check(motion);
+    host.setAttribute("data-pane-layout-inactive", "");
+    check("none");
+    host.removeAttribute("data-pane-layout-inactive");
+    check(motion);
+    await visit(2);
+    await until(() => target.contentDeferred);
+    check("none");
+  });
+
   it("releases offscreen fragments, controls and outputs and keeps the measured cell height", async () => {
     fixture();
     await visit(2);

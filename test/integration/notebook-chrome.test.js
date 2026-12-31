@@ -18,7 +18,7 @@ describe("notebook chrome", () => {
     chrome = new NotebookChrome();
 
     assert.equal(chrome.element.classList.contains("jupyter-notebook-loading"), true);
-    assert.ok(chrome.element.querySelector(".loading-spinner-large"));
+    assert.ok(chrome.element.querySelector(".loading-spinner-small"));
     assert.ok(chrome.element.textContent.includes("Loading notebook"));
   });
 

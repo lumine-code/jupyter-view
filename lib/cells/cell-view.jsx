@@ -233,6 +233,7 @@ class CellView {
   renderGutter() {
     const { cell, index } = this.props;
     const isCode = cell.type === "code";
+    const running = cell.status === "running";
     const count = isCode && this.getExecutionCountText();
     const duration = isCode && this.getRunTimeText(cell);
     const number = <div className="cell-number">{String(index + 1)}</div>;
@@ -240,7 +241,8 @@ class CellView {
 
     return (
       <div
-        className={cell.status === "running" ? "cell-gutter running" : "cell-gutter"}
+        className={running ? "cell-gutter running" : "cell-gutter"}
+        attributes={running && this.contentDeferred ? { "data-deferred-execution": "" } : undefined}
         draggable={true}
         onDragStart={this.handleDragStart}
         onDragEnd={this.handleDragEnd}

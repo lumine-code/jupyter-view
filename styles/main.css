@@ -1,15 +1,3 @@
-@keyframes jupyter-cell-running-pulse {
-  0% {
-    border-left-color: rgb(from var(--text-color-warning) r g b / 0.65);
-  }
-  50% {
-    border-left-color: rgb(from var(--text-color-warning) r g b / 0.32);
-  }
-  100% {
-    border-left-color: rgb(from var(--text-color-warning) r g b / 0.65);
-  }
-}
-
 /* Marching diagonal stripes on the cell gutter while a cell is running.
    The hatch lives on a ::before that overhangs the gutter by one stripe tile
    and is clipped by the gutter's overflow. Translating it by exactly one tile
@@ -242,10 +230,9 @@
       border-left-color: var(--jupyter-cell-error-border);
     }
 
-    /* Executing */
+    /* A tall output can make this border several screens high. Only the
+       gutter hatch moves while the kernel runs. */
     &.running {
-      border-left-color: rgb(from var(--text-color-warning) r g b / 0.65);
-      animation: jupyter-cell-running-pulse 1.8s ease-in-out infinite;
       transition: none;
 
       .execution-count {
@@ -282,6 +269,12 @@
     }
   }
 
+  /* Keep the execution stripe when the other edges show the editing mode
+     or selection. The old animated border took precedence over both. */
+  .jupyter-notebook .jupyter-notebook-cells > .jupyter-cell.running {
+    border-left-color: rgb(from var(--text-color-warning) r g b / 0.65);
+  }
+
   /* Cell gutter (execution count and type indicator) */
   .jupyter-cell[data-deferred-preview]::before {
     /* A very low input maxHeight can make the number the taller column. */
@@ -297,7 +290,7 @@
     position: relative;
     /* Clip the running-hatch ::before (which overhangs by one tile) and
        isolate so its z-index: -1 stays above this gutter's own background. */
-    overflow: hidden;
+    overflow: clip;
     isolation: isolate;
     width: var(--jupyter-gutter-width);
     flex-shrink: 0;
@@ -357,7 +350,7 @@
       content: "";
       position: absolute;
       /* Overhang one stripe tile on every side so the translate never reveals
-         an uncovered edge; the gutter's overflow: hidden clips it. */
+         an uncovered edge. */
       inset: -14.142px;
       /* Behind the in-flow prompt/timer text but above the gutter background
          (the gutter is an isolated stacking context, so -1 cannot escape it). */
@@ -369,8 +362,14 @@
         transparent 4px,
         transparent 10px
       );
-      animation: jupyter-gutter-hatch-march 1.4s linear infinite;
       pointer-events: none;
+    }
+  }
+
+  /* Deferred cells keep the striped background and execution count. */
+  @media (prefers-reduced-motion: no-preference) {
+    &:not([data-pane-layout-inactive]) .cell-gutter.running:not([data-deferred-execution])::before {
+      animation: jupyter-gutter-hatch-march 1.4s linear infinite;
     }
   }
 
@@ -697,15 +696,6 @@
     gap: 16px;
     color: var(--text-color-subtle);
 
-    .loading-spinner-large {
-      width: 32px;
-      height: 32px;
-      border: 3px solid var(--base-border-color);
-      border-top-color: var(--accent-indicator-color);
-      border-radius: 50%;
-      animation: spin 1s linear infinite;
-    }
-
     .error-message {
       color: var(--text-color-error);
       padding: 16px;
@@ -717,31 +707,9 @@
   }
 } /* end .jupyter-view */
 
-/* Animations (at root level) */
-@keyframes pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.5;
-  }
-}
-
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 /* Respect reduced motion while retaining visible status indicators. */
 @media (prefers-reduced-motion: reduce) {
   .jupyter-view .jupyter-cell {
     transition: none;
-  }
-  .jupyter-view .jupyter-cell.running,
-  .jupyter-view .cell-gutter.running::before,
-  .jupyter-view .jupyter-notebook-loading .loading-spinner-large {
-    animation: none;
   }
 }

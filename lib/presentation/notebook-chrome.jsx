@@ -24,7 +24,7 @@ class NotebookChrome {
     }
     return (
       <div className="jupyter-notebook-loading">
-        <div className="loading-spinner-large" />
+        <div className="loading-spinner-small" />
         <div className="loading-message">Loading notebook...</div>
       </div>
     );
