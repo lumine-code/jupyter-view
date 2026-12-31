@@ -275,6 +275,24 @@
     border-left-color: rgb(from var(--text-color-warning) r g b / 0.65);
   }
 
+  /* A distant plain input has no visible text yet. Keep its full-width
+     shell for scrolling and hit tests, but size the two height estimates
+     independently of the pane width. The taller one sets the row height. */
+  .jupyter-cell[data-deferred-preview] {
+    display: flow-root;
+
+    &::before,
+    > .cell-source-preview {
+      display: block;
+      float: inline-start;
+      inline-size: 0;
+    }
+
+    > .cell-source-preview.cell-input {
+      padding-inline: 0;
+    }
+  }
+
   /* Cell gutter (execution count and type indicator) */
   .jupyter-cell[data-deferred-preview]::before {
     /* A very low input maxHeight can make the number the taller column. */

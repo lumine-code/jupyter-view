@@ -295,12 +295,14 @@ class NotebookView {
 
   // Scrolling the dropdown cycles the type, which is quicker than opening it.
   handleCellTypeWheel = (event) => {
+    if (event.defaultPrevented || !Number.isFinite(event.deltaY) || event.deltaY === 0) return;
     const { editor } = this.props;
     const select = this.refs.cellTypeSelect?.controller;
-    if (!editor || !select) return;
+    if (!editor || !select || select.element.disabled) return;
     event.preventDefault();
+    event.stopPropagation();
     if (event.deltaY > 0) select.selectNext();
-    else if (event.deltaY < 0) select.selectPrevious();
+    else select.selectPrevious();
   };
 
   activeCellType() {

@@ -204,6 +204,34 @@ describe("notebook view", () => {
     assert.equal(view.refs.cellTypeSelect.controller.value, "markdown");
   });
 
+  it("only changes the cell type for an unclaimed vertical wheel on the enabled control", (t) => {
+    view = mount([cell("a")]);
+    const changeCellType = t.mock.fn();
+    view.props.editor = { changeCellType };
+    const control = view.refs.cellTypeSelect.controller;
+    const parent = t.mock.fn();
+    view.element.addEventListener("wheel", parent);
+    const send = (options, claimed = false) => {
+      const event = new WheelEvent("wheel", { bubbles: true, cancelable: true, ...options });
+      if (claimed) event.preventDefault();
+      control.element.dispatchEvent(event);
+      return event;
+    };
+    assert.equal(send({ deltaX: 120 }).defaultPrevented, false);
+    send({ deltaY: 120 }, true);
+    control.setEnabled(false);
+    assert.equal(send({ deltaY: 120 }).defaultPrevented, false);
+    control.setEnabled(true);
+    assert.equal(changeCellType.mock.callCount(), 0);
+    assert.equal(control.value, "code");
+    assert.equal(parent.mock.callCount(), 3);
+
+    assert.equal(send({ deltaY: 120 }).defaultPrevented, true);
+    assert.equal(send({ deltaY: -120 }).defaultPrevented, true);
+    assert.deepEqual(globalThis.callArgs(changeCellType), [["markdown"], ["code"]]);
+    assert.equal(parent.mock.callCount(), 3, "the notebook must not scroll with the selector");
+  });
+
   it("reflects the mode in its class and its indicator", () => {
     view = mount([cell("a")]);
     assert.equal(view.element.classList.contains("command-mode"), true);

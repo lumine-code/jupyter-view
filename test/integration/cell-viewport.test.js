@@ -259,6 +259,33 @@ describe("large notebook cell viewport", () => {
     assert.equal(target.editor, null);
   });
 
+  it("keeps offscreen cells full width with the same fractional height as their previews", async () => {
+    fixture({ count: 540, lines: 6, withOutput: false });
+    await visit(2);
+    const port = view.cellsContainer;
+    port.style.setProperty("--editor-font-size", "14.5px");
+    port.style.setProperty("--editor-line-height", "1.45");
+    const target = cell(461);
+    const row = target.element;
+    const input = () => row.querySelector(".cell-source-preview");
+    assert.ok(row.hasAttribute("data-deferred-preview"));
+    let previous;
+    for (const width of [620, 310, 540]) {
+      port.style.width = width + "px";
+      const { height, width: actual } = row.getBoundingClientRect();
+      assert.ok(actual > width * 0.9, "preserve the cell's full hit area");
+      if (previous != null) assert.equal(height, previous);
+      previous = height;
+      assert.equal(input().offsetWidth, 0, "an empty estimate only needs a height");
+      target.setPreviewVisible(true);
+      assert.ok(input().offsetWidth > 0);
+      assert.ok(input().textContent.includes("print(461)"));
+      assert.equal(row.getBoundingClientRect().height, height);
+      target.setPreviewVisible(false);
+      assert.equal(row.getBoundingClientRect().height, height);
+    }
+  });
+
   it("moves only the running gutter hatch while its cell is mounted in the active notebook", async () => {
     fixture({ withOutput: false });
     const target = cell(105);
